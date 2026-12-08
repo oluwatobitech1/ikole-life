@@ -1,5 +1,5 @@
 "use client";
-import { useState, useSyncExternalStore, type ComponentType } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
 import type { Avatar } from "@ikole/shared";
 import { Button, ButtonLink, StatusMessage } from "@/components/ui";
 import { markTutorial } from "./controls-settings";
@@ -11,7 +11,7 @@ type World = ComponentType<{ avatar: Avatar; name: string; initialChoice: Qualit
 let webgl: boolean | undefined;
 const checkWebGL = () => (webgl ??= hasWebGL());
 
-export function Entrance({ avatar, name }: { avatar: Avatar; name: string }) {
+export function Entrance({ avatar, name, auto }: { avatar: Avatar; name: string; auto?: boolean }) {
   const supported = useSyncExternalStore(() => () => {}, checkWebGL, () => true);
   const [world, setWorld] = useState<{ App: World } | null>(null);
   const [state, setState] = useState<"idle" | "loading" | "failed">("idle");
@@ -36,12 +36,36 @@ export function Entrance({ avatar, name }: { avatar: Avatar; name: string }) {
     requestAnimationFrame(() => document.getElementById("enter-world")?.focus());
   }
 
+  // On the home page the world opens by itself, so players land straight in the game.
+  const started = useRef(false);
+  useEffect(() => {
+    if (auto && supported && !started.current) { started.current = true; void enter(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once on arrival
+  }, [auto, supported]);
+
+  if (auto && supported) {
+    return (
+      <div className="mx-auto max-w-md space-y-4 px-4 py-20 text-center">
+        <h1>Ikole Life</h1>
+        {state === "loading" && <p role="status" className="text-muted">Loading the town…</p>}
+        <StatusMessage status={state === "failed" ? { kind: "error", message: "The world didn't download. Check your connection, then try again." } : null} />
+        {!world && state !== "loading" && (
+          <div className="flex flex-wrap justify-center gap-3">
+            <Button id="enter-world" onClick={() => { started.current = true; void enter(); }}>{state === "failed" ? "Try again" : "Play"}</Button>
+            <ButtonLink href="/settings" variant="secondary">My avatar</ButtonLink>
+          </div>
+        )}
+        {world && <world.App avatar={avatar} name={name} initialChoice={choice} onLeave={leave} />}
+      </div>
+    );
+  }
+
   if (!supported) {
     return (
       <div className="max-w-prose space-y-4">
         <StatusMessage status={{ kind: "error", message: "This browser or device can't show 3D graphics (WebGL 2 is unavailable)." }} />
         <p>Try an up-to-date Chrome, Edge, Firefox or Safari, and check that hardware acceleration is on. Your account and avatar still work.</p>
-        <ButtonLink href="/dashboard" variant="secondary">Back to your dashboard</ButtonLink>
+        <ButtonLink href="/settings" variant="secondary">My avatar</ButtonLink>
       </div>
     );
   }
@@ -55,7 +79,7 @@ export function Entrance({ avatar, name }: { avatar: Avatar; name: string }) {
         {state === "failed"
           ? <Button onClick={() => location.reload()}>Reload page</Button>
           : <Button id="enter-world" onClick={enter} loading={state === "loading"}>Enter the world</Button>}
-        <ButtonLink href="/dashboard" variant="secondary">Back</ButtonLink>
+        <ButtonLink href="/" variant="secondary">Back</ButtonLink>
       </div>
       {world && <world.App avatar={avatar} name={name} initialChoice={choice} onLeave={leave} />}
     </div>

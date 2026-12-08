@@ -4,12 +4,6 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { useAuth } from "./auth-provider";
 
-const links = [
-  { href: "/how-it-works", label: "How it works" },
-  { href: "/explore", label: "Explore" },
-  { href: "/directory", label: "Directory" },
-  { href: "/guidelines", label: "Guidelines" },
-];
 
 export function SiteHeader() {
   const pathname = usePathname();
@@ -19,7 +13,7 @@ export function SiteHeader() {
   const [error, setError] = useState(false);
   const open = openOn === pathname;
   const account = loading ? [] : user
-    ? [{ href: "/dashboard", label: "Dashboard" }, { href: "/settings", label: "Settings" }]
+    ? [{ href: "/", label: "Play" }, { href: "/settings", label: "Avatar and settings" }]
     : [{ href: "/sign-in", label: "Sign in" }, { href: "/sign-up", label: "Create account" }];
   const item = (l: { href: string; label: string }) => (
     <li key={l.href}>
@@ -39,8 +33,7 @@ export function SiteHeader() {
           {open ? "Close" : "Menu"}
         </button>
         <div id="menu" className={`${open ? "block" : "hidden"} w-full md:flex md:w-auto md:items-center md:gap-4`}>
-          <ul className="md:flex">{links.map(item)}</ul>
-          <ul className="border-t border-line pt-2 md:flex md:border-0 md:pt-0">
+          <ul className="md:flex">
             {account.map(item)}
             {user && (
               <li>
