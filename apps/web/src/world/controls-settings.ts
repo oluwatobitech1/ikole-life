@@ -1,0 +1,73 @@
+// Per-device control preferences and the small bits of maths behind smooth camera and animation.
+// No 3D imports, so it is cheap to test and to load.
+export type ControlSettings = { sensitivity: number; invertY: boolean; steadyCamera: boolean; padSide: "left" | "right" };
+export const DEFAULT_CONTROLS: ControlSettings = { sensitivity: 1, invertY: false, steadyCamera: true, padSide: "left" };
+export const SENSITIVITY = { min: 0.4, max: 2, step: 0.1 } as const;
+
+const KEY = "ikole:controls";
+const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
+
+/** Accepts anything (the stored text may be old or edited) and returns safe settings. */
+export function parseControls(raw: unknown): ControlSettings {
+  const o = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
+  const n = typeof o.sensitivity === "number" && Number.isFinite(o.sensitivity) ? o.sensitivity : DEFAULT_CONTROLS.sensitivity;
+  return {
+    sensitivity: Math.round(clamp(n, SENSITIVITY.min, SENSITIVITY.max) * 10) / 10,
+    invertY: o.invertY === true,
+    steadyCamera: o.steadyCamera !== false,
+    padSide: o.padSide === "right" ? "right" : "left",
+  };
+}
+export function loadControls(): ControlSettings {
+  try { return parseControls(JSON.parse(localStorage.getItem(KEY) ?? "null")); } catch { return DEFAULT_CONTROLS; }
+}
+export function saveControls(s: ControlSettings): void {
+  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* applies for this visit only */ }
+}
+
+const TUTORIAL = "ikole:tutorial";
+export const tutorialSeen = (): boolean => { try { return localStorage.getItem(TUTORIAL) === "1"; } catch { return false; } };
+export const markTutorial = (seen: boolean): void => {
+  try { if (seen) localStorage.setItem(TUTORIAL, "1"); else localStorage.removeItem(TUTORIAL); } catch { /* shown again next visit */ }
+};
+
+/** Frame-rate independent easing: close to `target` by the same fraction per second at any frame rate. */
+export const damp = (current: number, target: number, rate: number, dt: number) => current + (target - current) * (1 - Math.exp(-rate * dt));
+/** Shortest signed turn from a to b, in radians. */
+export const turnBetween = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+
+// ---- Animation blending: idle, walk and run share one set of weights ----
+export type Blend = { move: number; run: number };
+export const IDLE: Blend = { move: 0, run: 0 };
+
+/** Ease the weights towards what the player is doing. `speed` is metres per second. */
+export function updateBlend(b: Blend, speed: number, walkSpeed: number, dt: number): Blend {
+  return {
+    move: damp(b.move, speed > 0.25 ? 1 : 0, 10, dt),
+    run: damp(b.run, speed > walkSpeed + 0.8 ? 1 : 0, 6, dt),
+  };
+}
+
+/** Limb and body angles (radians) and offsets for a blend, stride phase and time in seconds.
+ *  `knee` is [left, right] and bends only while that leg swings forward, so the heel lifts like a real step.
+ *  `elbow` is the same for both forearms: a relaxed bend when still, deeper when running. */
+export function pose(b: Blend, phase: number, time: number) {
+  const swing = Math.sin(phase);
+  const lift = Math.cos(phase);
+  const amplitude = 0.45 * b.move + 0.3 * b.run;
+  const kneeMax = 0.75 * b.move + 0.55 * b.run;
+  return {
+    leg: swing * amplitude,
+    arm: -swing * (0.55 * b.move + 0.3 * b.run),
+    knee: [Math.max(0, -lift) * kneeMax, Math.max(0, lift) * kneeMax] as [number, number],
+    elbow: 0.12 + 0.25 * b.move + 0.7 * b.run,
+    /** Chest and head turn against the hips, which is what makes a walk look like a person's. */
+    twist: swing * (0.1 * b.move + 0.08 * b.run),
+    /** Heel-first, then toe-off: the foot tips up as the leg swings forward and down as it pushes off. */
+    foot: [swing * 0.35 * (b.move + b.run), -swing * 0.35 * (b.move + b.run)] as [number, number],
+    wrist: 0.2 * b.move + 0.35 * b.run,
+    bob: Math.abs(swing) * (0.03 * b.move + 0.02 * b.run),
+    lean: 0.12 * b.run,
+    breathe: Math.sin(time * 2) * 0.012 * (1 - b.move),
+  };
+}

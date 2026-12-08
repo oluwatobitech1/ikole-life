@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+/* Design tokens. Indigo from adire dye, leaf and laterite from the Ekiti landscape. */
+@theme {
+  --color-paper: #f4f7f5;
+  --color-surface: #ffffff;
+  --color-ink: #182140;
+  --color-muted: #525b73;
+  --color-line: #d5ddda;
+  --color-indigo: #26347a;
+  --color-indigo-dark: #1a255c;
+  --color-indigo-soft: #e8eaf6;
+  --color-leaf: #2f6b4f;
+  --color-laterite: #a8432a;
+  --color-harvest: #d99a2b;
+  --color-danger: #a1261b;
+  --font-sans: "Figtree Variable", system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", system-ui, sans-serif;
+  --radius-control: 0.5rem;
+  --radius-panel: 1rem;
+}
+
+body { background: var(--color-paper); color: var(--color-ink); font-family: var(--font-sans); line-height: 1.6; }
+h1, h2, h3 { font-family: var(--font-display); line-height: 1.15; text-wrap: balance; }
+h1 { font-size: clamp(2rem, 5vw, 3rem); font-weight: 700; }
+h2 { font-size: 1.5rem; font-weight: 650; }
+h3 { font-size: 1.125rem; font-weight: 650; }
+:focus-visible { outline: 3px solid var(--color-harvest); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }

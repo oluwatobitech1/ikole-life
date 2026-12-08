@@ -1,0 +1,27 @@
+# Asset register
+
+Every asset in the 3D prototype, with its source and licence. Update this when anything is added.
+
+| Asset | File | Source and licence | Status |
+|---|---|---|---|
+| Buildings (hall, house, shop with awning, kiosk), trees, shrubs, grass, benches, lamps, fences, sign, pavilion | `apps/web/public/models/starter-kit.glb` (31 KB) | Generated from code by `scripts/build-assets.ts` (`pnpm assets`). Original geometry made for this project; no third-party models. Same licence as the project. | **Placeholder.** Replace with locally researched references. |
+| Character | `apps/web/src/world/player.tsx` | Primitive shapes drawn in code, coloured from the player's avatar choices | **Placeholder** |
+| Ground and paths | `apps/web/src/world/scenery.tsx` | Flat coloured planes in code | **Placeholder** |
+| Sign text | `apps/web/src/world/scenery.tsx` | Drawn in code on a canvas | Final wording; says "Prototype area" |
+| Sky | `Sky` from `@react-three/drei` (MIT) | Library shader, no image files | Keep |
+| Layout | `packages/shared/src/town.ts` | Roads and named places laid out from screenshots of an online map supplied by the project owner (Dec 2026), at about 1/5 scale; map imagery not copied. Houses, shops, side streets, market, school, church, mosque and shop names are invented. | **Placeholder**: verify and replace invented parts |
+| Place labels | `apps/web/src/world/scenery.tsx` | Drawn in code on a canvas | Keep |
+
+The only texture is the sign text, drawn on a canvas in code. No image files, audio or fonts are used by the world. Libraries: three, @react-three/fiber, @react-three/drei, meshoptimizer (all MIT).
+
+## To replace with locally researched references
+Everything above marked placeholder. Specifically: the hall, houses and kiosk (real Ikole building types, roofing,
+colours, signage), the vegetation (species actually found there), street furniture, ground colour and path
+materials, and the layout. Follow `docs/product/` source logging: source, date, photographer, permission.
+Nothing should be modelled from a real location until it has been verified, and nothing may imply FUOYE endorsement.
+
+## Optimisation
+- One mesh per kind with vertex colours and no textures, so there are no texture downloads and no texture compression is needed yet.
+  When textured models arrive, use KTX2 (Basis) compression.
+- Models are Meshopt-compressed and welded. Each kind is drawn with one instanced draw call.
+- The model download is 28 KB. The 3D code is a separate chunk (measured once at about 270 KB gzipped, before the final changes) fetched only when "Enter the world" is pressed.
