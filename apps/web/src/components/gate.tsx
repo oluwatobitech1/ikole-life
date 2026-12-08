@@ -10,7 +10,7 @@ import { Button, Page, StatusMessage } from "./ui";
 type Loaded = { uid: string; profile: StoredProfile | null } | { uid: string; error: string };
 export type GateContext = { uid: string; email: string | null; profile: StoredProfile | null; setProfile: (p: StoredProfile) => void };
 
-const home: Record<Exclude<AccessState, "signed-out">, string> = { unverified: "/verify-email", onboarding: "/onboarding", ready: "/" };
+const home: Record<Exclude<AccessState, "signed-out">, string> = { unverified: "/verify-email", onboarding: "/onboarding", ready: "/dashboard" };
 
 /**
  * Shows a page only to visitors in the state it needs, and sends everyone else where they belong.

@@ -4,15 +4,12 @@ import { Component, useCallback, useEffect, useRef, useState, type ReactNode } f
 import { createPortal } from "react-dom";
 import { Canvas } from "@react-three/fiber";
 import { PerformanceMonitor } from "@react-three/drei";
-import { SPAWN, type Avatar } from "@ikole/shared";
+import { SPAWN, whereAmI, type Avatar } from "@ikole/shared";
 import { Button } from "@/components/ui";
 import { Coach } from "./coach";
 import { loadControls, markTutorial, saveControls, tutorialSeen, type ControlSettings } from "./controls-settings";
 import { useInput } from "./input";
 import { ControlsMenu } from "./menu";
-import { Phone } from "./phone";
-import { GameAudio, saveSound, soundWanted } from "./audio";
-import { DirectoryBrowser } from "@/components/directory-browser";
 import { Joystick } from "./joystick";
 import { loadKit, type Kit } from "./kit";
 import { Player, type Position } from "./player";
@@ -55,27 +52,21 @@ export default function WorldApp({ avatar, name, initialChoice, onLeave }: { ava
   const [choice, setChoice] = useState<QualityChoice>(initialChoice);
   const [settings, setSettings] = useState<ControlSettings>(loadControls);
   const [coach, setCoach] = useState(() => !tutorialSeen());
-  const [phone, setPhone] = useState(false);
-  const [sound, setSound] = useState(soundWanted);
-  const audio = useRef<GameAudio | null>(null);
-  // Browsers only allow sound after a click or key press, so the music starts on the first one.
-  useEffect(() => {
-    const a = new GameAudio();
-    a.setOn(soundWanted());
-    audio.current = a;
-    const begin = () => a.start();
-    window.addEventListener("pointerdown", begin);
-    window.addEventListener("keydown", begin);
-    return () => { window.removeEventListener("pointerdown", begin); window.removeEventListener("keydown", begin); a.stop(); audio.current = null; };
-  }, []);
-  const toggleSound = () => { const next = !sound; setSound(next); saveSound(next); audio.current?.setOn(next); audio.current?.start(); };
-  const onStep = useCallback(() => audio.current?.footstep(), []);
   const [auto, setAuto] = useState<Quality>(() => detectQuality(thisDevice()));
   const [touch] = useState(() => matchMedia("(any-pointer: coarse)").matches);
   const [antialias] = useState(() => (choice === "auto" ? auto : choice) !== "low");
   const [overlay] = useState(() => Object.assign(document.createElement("div"), { id: "world-root" }));
   const position = useRef<Position>({ ...SPAWN, facing: Math.PI });
   const quality = choice === "auto" ? auto : choice;
+  // The neighbourhood and street the player is on, shown at the top. Checked twice a second.
+  const [where, setWhere] = useState(() => whereAmI(SPAWN.x, SPAWN.z));
+  useEffect(() => {
+    const id = setInterval(() => {
+      const next = whereAmI(position.current.x, position.current.z);
+      setWhere((old) => (old.area === next.area && old.street === next.street ? old : next));
+    }, 500);
+    return () => clearInterval(id);
+  }, []);
 
   const closeMenu = useCallback(() => {
     try { localStorage.setItem(HELPED, "1"); } catch { /* shown again next time */ }
@@ -94,7 +85,7 @@ export default function WorldApp({ avatar, name, initialChoice, onLeave }: { ava
     lastStep.current = now;
     setAuto(lower);
   }, []);
-  const { input, look, resetTutorial } = useInput(menu || phone || load.state !== "ready" || crashed, toggleMenu, settings);
+  const { input, look, resetTutorial } = useInput(menu || load.state !== "ready" || crashed, toggleMenu, settings);
   const finishCoach = useCallback(() => { markTutorial(true); setCoach(false); }, []);
   const replay = () => { markTutorial(false); resetTutorial(); setCoach(true); setMenu(false); };
   const changeSettings = (s: ControlSettings) => { setSettings(s); saveControls(s); };
@@ -144,7 +135,7 @@ export default function WorldApp({ avatar, name, initialChoice, onLeave }: { ava
             >
               {choice === "auto" && <PerformanceMonitor onDecline={decline} />}
               <Scenery kit={load.kit} quality={quality} position={position} />
-              <Player avatar={avatar} input={input} position={position} onStep={onStep} />
+              <Player avatar={avatar} input={input} position={position} />
             </Canvas>
           </SceneBoundary>
         </div>
@@ -152,15 +143,8 @@ export default function WorldApp({ avatar, name, initialChoice, onLeave }: { ava
 
       <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-2 p-3 pt-[calc(0.75rem+env(safe-area-inset-top))]">
         <div className="pointer-events-auto rounded-control bg-surface"><Button variant="secondary" onClick={onLeave}>Leave</Button></div>
-        <div className="order-last basis-full rounded-panel bg-surface/90 px-4 py-2 text-center text-sm text-ink shadow min-[480px]:order-none min-[480px]:basis-auto">
-          <p className="font-display text-base font-bold text-indigo">Ikole-Ekiti</p>
-          <p className="text-muted">Prototype town · single player</p>
-        </div>
-        <div className="pointer-events-auto flex gap-2">
-          <div className="rounded-control bg-surface"><Button variant="secondary" onClick={toggleSound} aria-pressed={sound}>{sound ? "Sound on" : "Sound off"}</Button></div>
-          <div className="rounded-control bg-surface"><Button variant="secondary" onClick={() => ready && !menu && setPhone(true)} aria-expanded={phone}>Directory</Button></div>
-          <Button onClick={toggleMenu} aria-expanded={menu}>Menu</Button>
-        </div>
+        <p className="order-last basis-full rounded-control bg-surface/90 px-3 py-1 text-center text-sm text-ink min-[480px]:order-none min-[480px]:basis-auto"><strong>{where.area}{where.street ? ` · ${where.street}` : ""}</strong><br />Prototype town: map layout, placeholder art<br />Single player: others can&apos;t see you yet</p>
+        <div className="pointer-events-auto"><Button onClick={toggleMenu} aria-expanded={menu}>Menu</Button></div>
       </div>
       {touch && ready && !menu && <Joystick input={input} side={settings.padSide} />}
       {coach && ready && !menu && <Coach input={input} touch={touch} onFinish={finishCoach} />}
@@ -184,12 +168,6 @@ export default function WorldApp({ avatar, name, initialChoice, onLeave }: { ava
           <QualitySelect value={choice} onChange={(v) => { setChoice(v); saveChoice(v); }} />
           <div className="flex flex-wrap gap-3"><Button onClick={retry}>Restart</Button>{leave}</div>
         </Panel>
-      )}
-      {phone && ready && !menu && (
-        <Phone title="Street directory" onClose={() => setPhone(false)}>
-          <p className="mb-4 rounded-control border-l-4 border-harvest bg-surface px-3 py-2 text-sm">Unverified list of names. No exact locations yet.</p>
-          <DirectoryBrowser />
-        </Phone>
       )}
       {menu && ready && (
         <Panel title={firstVisit ? "How to get around" : "Controls and settings"}>

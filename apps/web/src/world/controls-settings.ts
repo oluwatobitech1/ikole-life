@@ -61,11 +61,6 @@ export function pose(b: Blend, phase: number, time: number) {
     arm: -swing * (0.55 * b.move + 0.3 * b.run),
     knee: [Math.max(0, -lift) * kneeMax, Math.max(0, lift) * kneeMax] as [number, number],
     elbow: 0.12 + 0.25 * b.move + 0.7 * b.run,
-    /** Chest and head turn against the hips, which is what makes a walk look like a person's. */
-    twist: swing * (0.1 * b.move + 0.08 * b.run),
-    /** Heel-first, then toe-off: the foot tips up as the leg swings forward and down as it pushes off. */
-    foot: [swing * 0.35 * (b.move + b.run), -swing * 0.35 * (b.move + b.run)] as [number, number],
-    wrist: 0.2 * b.move + 0.35 * b.run,
     bob: Math.abs(swing) * (0.03 * b.move + 0.02 * b.run),
     lean: 0.12 * b.run,
     breathe: Math.sin(time * 2) * 0.012 * (1 - b.move),

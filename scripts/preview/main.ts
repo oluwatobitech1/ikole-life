@@ -1,12 +1,13 @@
-// Standalone preview of the starter area: no login, no network. Same layout and movement as the real app.
+// Standalone preview of the town: no login, no network. Same layout and movement as the real app.
 import {
   AmbientLight, Color, CircleGeometry, DirectionalLight, Fog, HemisphereLight, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial,
-  PerspectiveCamera, PlaneGeometry, Scene, WebGLRenderer, CapsuleGeometry, SphereGeometry, BoxGeometry, Group,
+  PerspectiveCamera, PlaneGeometry, Scene, WebGLRenderer, CapsuleGeometry, SphereGeometry, BoxGeometry, Group, Sprite, SpriteMaterial,
 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { PATCHES, PLACEMENTS, ROADS, SPAWN, step, type Kind } from "../../packages/shared/src/world";
+import { LANDMARKS, PATCHES, PLACEMENTS, ROADS, SPAWN, step, type Kind } from "../../packages/shared/src/world";
 import { roadGeometry } from "../../apps/web/src/world/roads";
+import { labelTexture, styleOf } from "../../apps/web/src/world/labels";
 import { clearDistance, toWorld } from "../../apps/web/src/world/camera";
 
 declare const KIT_BASE64: string;
@@ -42,6 +43,11 @@ async function main() {
     const mesh = new Mesh(roadGeometry(ROADS.filter((r) => width(r.width))), new MeshLambertMaterial({ color: colour, polygonOffset: true, polygonOffsetFactor: -y * 40, polygonOffsetUnits: -y * 40 }));
     mesh.position.y = y; mesh.receiveShadow = true; scene.add(mesh);
   };
+  for (const l of LANDMARKS) {
+    const style = styleOf(l), { texture, aspect } = labelTexture(l.name, style);
+    const sprite = new Sprite(new SpriteMaterial({ map: texture, transparent: true, depthWrite: false, fog: style.fog }));
+    sprite.position.set(l.x, l.height, l.z); sprite.scale.set(style.height * aspect, style.height, 1); scene.add(sprite);
+  }
   road((w) => w < 6, "#b9774f", 0.04); road((w) => w >= 6, "#4f5358", 0.06);
 
   const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(bytes, "");

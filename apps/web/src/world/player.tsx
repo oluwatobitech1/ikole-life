@@ -14,7 +14,7 @@ const exposeForTests = process.env.NEXT_PUBLIC_USE_EMULATORS === "true";
 const TURN_SPEED = 1.8; // radians per second for Q and E
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export function Player({ avatar, input, position, onStep }: { avatar: Avatar; input: RefObject<Input>; position: RefObject<Position>; onStep?: () => void }) {
+export function Player({ avatar, input, position }: { avatar: Avatar; input: RefObject<Input>; position: RefObject<Position> }) {
   const outer = useRef<Group>(null);
   const rig = useRef<Rig>(newRig());
   const stride = useRef(0);
@@ -48,9 +48,7 @@ export function Player({ avatar, input, position, onStep }: { avatar: Avatar; in
     if (moved > 1e-4) {
       const aim = Math.atan2(next.x - p.x, next.z - p.z);
       p.facing += turnBetween(p.facing, aim) * Math.min(1, dt * 12);
-      const before = Math.floor(stride.current / Math.PI);
       stride.current += moved * 3.2;
-      if (Math.floor(stride.current / Math.PI) !== before) onStep?.();
       i.walked += moved;
       if (run && speed > WALK_SPEED + 0.8) i.done.run = true;
     }
@@ -68,11 +66,6 @@ export function Player({ avatar, input, position, onStep }: { avatar: Avatar; in
     // Knees bend backwards and elbows forwards, so rotation.x is positive for one and negative for the other.
     r.shins.forEach((shin, n) => { if (shin) shin.rotation.x = a.knee[n] ?? 0; });
     r.forearms.forEach((fa) => { if (fa) fa.rotation.x = -a.elbow; });
-    r.feet.forEach((foot, n) => { if (foot) foot.rotation.x = a.foot[n] ?? 0; });
-    r.hands.forEach((hand) => { if (hand) hand.rotation.x = -0.15 - a.wrist; });
-    // Chest turns against the hips and the head stays level, so the walk looks relaxed.
-    if (r.torso) { r.torso.rotation.y = -a.twist; r.torso.rotation.z = a.twist * 0.25; }
-    if (r.head) { r.head.rotation.y = a.twist * 0.8; r.head.rotation.z = -a.twist * 0.2; }
     if (r.body) { r.body.rotation.order = "YXZ"; r.body.rotation.x = a.lean; r.body.position.y = a.bob; r.body.scale.y = 1 + a.breathe; }
     if (outer.current) { outer.current.position.set(p.x, 0, p.z); outer.current.rotation.y = p.facing; }
 
