@@ -7,6 +7,7 @@
 // streets, not surveys of real buildings. Positions of the market, school, church, mosque and the named shops are
 // guesses and must be replaced once verified. Nothing here implies endorsement by any named institution.
 import { KINDS, type Kind, type Placement } from "./kinds";
+import { NEIGHBOURHOODS } from "./neighbourhoods";
 
 /** Pixels of the source screenshots to metres: 1 px is 1.2 m here (about 5.4 m in real life). */
 const SCALE = 1.2;
@@ -25,7 +26,7 @@ const STREET_WIDTH = 5;
 
 /** The named roads, read from the map. Side streets are added below. */
 const MAIN_ROADS: Road[] = [
-  { name: "Main road, Odo Ara to the south", width: MAIN_WIDTH, points: line([[310, 1040], [262, 960], [268, 880], [278, 800], [280, 700], [278, 655], [290, 610], [304, 585], [335, 540], [380, 520], [440, 497], [500, 460], [591, 420], [650, 392], [717, 365]]) },
+  { name: "Main road", width: MAIN_WIDTH, points: line([[310, 1040], [262, 960], [268, 880], [278, 800], [280, 700], [278, 655], [290, 610], [304, 585], [335, 540], [380, 520], [440, 497], [500, 460], [591, 420], [650, 392], [717, 365]]) },
   { name: "West road", width: MAIN_WIDTH, points: line([[-30, 585], [0, 590], [150, 612], [215, 640], [278, 655]]) },
   { name: "North road", width: MAIN_WIDTH, points: line([[-30, 388], [0, 400], [60, 420], [120, 440], [215, 472], [290, 468], [340, 452], [380, 420], [420, 392], [500, 380], [591, 378], [650, 372], [717, 366]]) },
   { name: "Itapaji–Ikole Road", width: 7, points: line([[285, 230], [285, 260], [300, 300], [410, 360], [450, 385], [470, 440], [480, 480], [500, 460]]) },
@@ -100,7 +101,12 @@ export const ROADS: Road[] = [...MAIN_ROADS];
 export const SPAWN = { x: -8, z: 33 };
 
 // ---- Named places ----
-export type Landmark = { name: string; x: number; z: number; /** Height of the label above the ground. */ height: number; /** Shown from further away than ordinary shops. */ major?: boolean };
+export type Landmark = {
+  name: string; x: number; z: number;
+  /** Height of the label above the ground. */ height: number;
+  /** Shown from further away than ordinary shops. */ major?: boolean;
+  /** "area" is a neighbourhood name, "street" a street-name tag. Anything else is a place. */ kind?: "area" | "street";
+};
 export type Patch = { x: number; z: number; w: number; d: number; colour: string };
 
 const placements: Placement[] = [];
@@ -184,8 +190,8 @@ function place(kind: Kind, x: number, z: number, turn: Placement["turn"] = 0, ti
   placements.push(p);
   remember(p);
 }
-function name(label: string, x: number, z: number, height = 6, major = false) {
-  landmarks.push({ name: label, x, z, height, major });
+function name(label: string, x: number, z: number, height = 6, major = false, kind?: Landmark["kind"]) {
+  landmarks.push({ name: label, x, z, height, major, ...(kind ? { kind } : {}) });
 }
 
 // ---- Landmarks, from the map (positions relative to the "Ikole" label) ----
@@ -242,6 +248,28 @@ function name(label: string, x: number, z: number, height = 6, major = false) {
 }
 // Side streets come after the big landmarks, so that none of them runs through one.
 ROADS.push(...sideStreets());
+
+// Street names from the directory: each street takes a name from its nearest neighbourhood, nearest the centre first.
+// The matching of names to streets is a placeholder (the directory gives no positions). Streets left over stay unnamed.
+{
+  const nearest = (x: number, z: number) => NEIGHBOURHOODS.reduce((a, b) => (Math.hypot(a.x - x, a.z - z) <= Math.hypot(b.x - x, b.z - z) ? a : b));
+  for (const n of NEIGHBOURHOODS) {
+    const mine = ROADS.filter((r) => r.name === "Street" && nearest(r.points[0][0], r.points[0][1]) === n)
+      .sort((a, b) => Math.hypot(a.points[0][0] - n.x, a.points[0][1] - n.z) - Math.hypot(b.points[0][0] - n.x, b.points[0][1] - n.z));
+    mine.forEach((road, i) => { if (n.streets[i]) road.name = n.streets[i]; });
+  }
+  for (const n of NEIGHBOURHOODS) name(n.name, n.x, n.z, 20, true, "area");
+  // A tag near each end of every named street.
+  for (const road of ROADS) {
+    if (road.name === "Street" || road.width >= 6) continue;
+    const pts = road.points;
+    for (const [a, b] of [[pts[0], pts[1]], [pts[pts.length - 1], pts[pts.length - 2]]] as [Pt, Pt][]) {
+      const len = length(a, b), dx = (b[0] - a[0]) / len, dz = (b[1] - a[1]) / len;
+      const at = a === pts[0] ? 9 : 6;
+      name(road.name, a[0] + dx * at - dz * (road.width / 2 + 1.5), a[1] + dz * at + dx * (road.width / 2 + 1.5), 4.2, false, "street");
+    }
+  }
+}
 
 // Everyday places along the main roads near the centre. Names are generic and positions are guesses.
 {

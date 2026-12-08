@@ -2,10 +2,12 @@
 // Units are metres. x is east, z is south, y is up. The multiplayer server can reuse step().
 // The layout itself (roads, landmarks, buildings) is generated in town.ts.
 import { KINDS, type Footprint, type Placement } from "./kinds";
-import { BOUNDS, TOWN_PLACEMENTS } from "./town";
+import { NEIGHBOURHOODS } from "./neighbourhoods";
+import { BOUNDS, ROADS, TOWN_PLACEMENTS } from "./town";
 
 export * from "./kinds";
 export { BOUNDS, LANDMARKS, PATCHES, ROADS, SPAWN, type Landmark, type Patch, type Road } from "./town";
+export { NEIGHBOURHOODS, type Neighbourhood } from "./neighbourhoods";
 
 export const PLAYER_RADIUS = 0.35;
 export const WALK_SPEED = 3.6;
@@ -106,4 +108,21 @@ export function step(from: Point, input: Point, dt: number, run = false, collide
     p.z = Math.max(BOUNDS.minZ + edge, Math.min(BOUNDS.maxZ - edge, p.z));
   }
   return p;
+}
+
+/** The neighbourhood a point is in (the one with the nearest centre) and the named street it is on, if any. */
+export function whereAmI(x: number, z: number): { area: string; street: string | null } {
+  const area = NEIGHBOURHOODS.reduce((a, b) => (Math.hypot(a.x - x, a.z - z) <= Math.hypot(b.x - x, b.z - z) ? a : b)).name;
+  let street: string | null = null;
+  let best = Infinity;
+  for (const road of ROADS) {
+    for (let i = 0; i + 1 < road.points.length; i++) {
+      const [a, b] = [road.points[i], road.points[i + 1]];
+      const vx = b[0] - a[0], vz = b[1] - a[1], len2 = vx * vx + vz * vz;
+      const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - a[0]) * vx + (z - a[1]) * vz) / len2));
+      const gap = Math.hypot(x - a[0] - t * vx, z - a[1] - t * vz) - road.width / 2;
+      if (gap < best && gap < 6) { best = gap; street = road.name === "Street" ? null : road.name; }
+    }
+  }
+  return { area, street };
 }
