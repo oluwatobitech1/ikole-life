@@ -1,0 +1,293 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Everything not listed here is denied. See docs/architecture/firebase.md.
+
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function isOwner(uid) { return signedIn() && me() == uid; }
+    // Unverified accounts can sign in and read their own records, and little else.
+    function verified() { return signedIn() && request.auth.token.get('email_verified', false) == true; }
+    function role() { return verified() ? request.auth.token.get('role', 'user') : 'none'; }
+    function isAdmin() { return role() == 'admin'; }
+    function isStaff() { return role() in ['admin', 'moderator']; }
+
+    function docPath(c, id) { return /databases/$(database)/documents/$(c)/$(id); }
+    function sanctioned() {
+      return exists(docPath('sanctions', me()))
+        && (get(docPath('sanctions', me())).data.until == null
+            || get(docPath('sanctions', me())).data.until > request.time);
+    }
+    // Verified, finished onboarding (which includes the age check) and not suspended or banned.
+    function active() {
+      return verified()
+        && exists(/databases/$(database)/documents/users/$(me())/private/account)
+        && !sanctioned();
+    }
+    function hasBlocked(a, b) { return exists(/databases/$(database)/documents/users/$(a)/blocks/$(b)); }
+    function blockedEitherWay(other) { return hasBlocked(me(), other) || hasBlocked(other, me()); }
+    function pair(a, b) { return a < b ? a + '_' + b : b + '_' + a; }
+    function friendsWith(other) { return exists(docPath('friendships', pair(me(), other))); }
+    function inPair(pairId) { return signedIn() && me() in pairId.split('_'); }
+    function otherIn(members) { return members[0] == me() ? members[1] : members[0]; }
+    // A well-formed pair document that includes the caller.
+    function validPair(pairId, members) {
+      return members is list && members.size() == 2
+        && members[0] is string && members[1] is string
+        && members[0] < members[1]
+        && pairId == members[0] + '_' + members[1]
+        && me() in members;
+    }
+    function onlyKeys(keys) { return request.resource.data.keys().hasOnly(keys) && request.resource.data.keys().hasAll(keys); }
+    function boundedList() { return request.query.limit <= 50; }
+    function text(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
+
+    // ---------- Account, profile, preferences ----------
+
+    // 29 February birthdays count from 1 March, as in the web app.
+    function adultOn(born) {
+      return born.month() == 2 && born.day() == 29
+        ? timestamp.date(born.year() + 18, 3, 1) <= request.time
+        : timestamp.date(born.year() + 18, born.month(), born.day()) <= request.time;
+    }
+
+    // Private age record: written once by its owner, never changed from the client.
+    match /users/{uid}/private/account {
+      allow get: if isOwner(uid);
+      // Written once, in the same batch that completes onboarding.
+      allow create: if isOwner(uid) && verified()
+        && onlyKeys(['birthDate', 'termsAcceptedAt', 'policyVersion'])
+        && request.resource.data.policyVersion == '2026-12-draft'
+        && existsAfter(docPath('profiles', uid))
+        && request.resource.data.birthDate is timestamp
+        && adultOn(request.resource.data.birthDate)
+        && request.resource.data.termsAcceptedAt == request.time;
+    }
+
+    match /users/{uid}/blocks/{other} {
+      allow get: if isOwner(uid);
+      allow list: if isOwner(uid) && boundedList();
+      allow create, update: if isOwner(uid) && other != uid && onlyKeys(['createdAt'])
+        && request.resource.data.createdAt == request.time;
+      allow delete: if isOwner(uid);
+    }
+
+    // Server-written only.
+    match /users/{uid}/achievements/{achievementId} {
+      allow get: if isOwner(uid);
+      allow list: if isOwner(uid) && boundedList();
+    }
+    match /savedProgress/{uid} { allow get: if isOwner(uid); }
+
+    function visibleToMe(uid) {
+      return exists(docPath('userPreferences', uid))
+        && get(docPath('userPreferences', uid)).data.profileVisibility == 'members';
+    }
+
+    // Fetch by ID only: there is no user directory to scrape.
+    match /profiles/{uid} {
+      allow get: if isOwner(uid) || isStaff()
+        || (active() && !blockedEitherWay(uid) && (visibleToMe(uid) || friendsWith(uid)
+          // So a recipient can see who is asking.
+          || exists(docPath('friendRequests', uid + '_' + me()))));
+      allow create: if isOwner(uid) && verified() && !sanctioned() && validProfile(request.resource.data)
+        && existsAfter(/databases/$(database)/documents/users/$(uid)/private/account)
+        && getAfter(docPath('usernames', request.resource.data.username)).data.uid == uid;
+      allow update: if isOwner(uid) && verified() && !sanctioned() && validProfile(request.resource.data)
+        && request.resource.data.username == resource.data.username;
+    }
+
+    // One document per taken name, which makes names unique. Never changed or released from the client.
+    match /usernames/{name} {
+      allow get: if verified();
+      allow create: if verified()
+        && onlyKeys(['uid', 'createdAt'])
+        && request.resource.data.uid == me()
+        && request.resource.data.createdAt == request.time
+        && name.matches('^[a-z][a-z0-9_]{2,19}$')
+        && !(name in ['admin', 'administrator', 'moderator', 'mod', 'staff', 'support', 'help', 'official', 'system', 'root', 'security', 'ikole', 'ikolelife', 'fuoye'])
+        // Only the name on the caller's own profile, so nobody can hoard names.
+        && getAfter(docPath('profiles', me())).data.username == name;
+    }
+
+    function validProfile(p) {
+      return onlyKeys(['displayName', 'username', 'bio', 'avatar', 'updatedAt'])
+        && p.username is string
+        && text(p.displayName, 2, 30)
+        && p.displayName == p.displayName.trim()
+        && text(p.bio, 0, 160)
+        && p.updatedAt == request.time
+        && p.avatar is map
+        && p.avatar.keys().hasOnly(['skin', 'hair', 'hairColor', 'outfit', 'outfitStyle', 'accessory'])
+        && p.avatar.keys().hasAll(['skin', 'hair', 'hairColor', 'outfit', 'outfitStyle', 'accessory'])
+        && p.avatar.skin in ['#e0b48a', '#c68642', '#8d5524', '#6f4320', '#563218', '#3d2314']
+        && p.avatar.hair in ['short', 'afro', 'braids', 'wrap', 'bald']
+        && p.avatar.hairColor in ['#17120f', '#4a2c1a', '#8a8a8a', '#d9c28a']
+        && p.avatar.outfit in ['#26347a', '#2f6b4f', '#a8432a', '#d99a2b', '#6b3f8c', '#222831']
+        && p.avatar.outfitStyle in ['tee', 'tunic']
+        && p.avatar.accessory in ['none', 'glasses', 'cap', 'scarf'];
+    }
+
+    match /userPreferences/{uid} {
+      allow get: if isOwner(uid);
+      allow create, update: if isOwner(uid) && verified()
+        && onlyKeys(['profileVisibility', 'allowFriendRequests', 'lowGraphics', 'updatedAt'])
+        && request.resource.data.profileVisibility in ['members', 'friends']
+        && request.resource.data.allowFriendRequests is bool
+        && request.resource.data.lowGraphics is bool
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // ---------- Friends ----------
+
+    function acceptsRequests(uid) {
+      return !exists(docPath('userPreferences', uid))
+        || get(docPath('userPreferences', uid)).data.allowFriendRequests == true;
+    }
+
+    match /friendRequests/{requestId} {
+      allow get: if signedIn() && me() in requestId.split('_');
+      allow list: if signedIn() && boundedList()
+        && (resource.data.fromUid == me() || resource.data.toUid == me());
+      allow create: if active() && exists(docPath('profiles', me()))
+        && onlyKeys(['fromUid', 'toUid', 'createdAt'])
+        && request.resource.data.fromUid == me()
+        && request.resource.data.toUid is string
+        && request.resource.data.toUid != me()
+        && requestId == me() + '_' + request.resource.data.toUid
+        && request.resource.data.createdAt == request.time
+        && exists(docPath('profiles', request.resource.data.toUid))
+        && !blockedEitherWay(request.resource.data.toUid)
+        && !friendsWith(request.resource.data.toUid)
+        && !exists(docPath('friendRequests', request.resource.data.toUid + '_' + me()))
+        && acceptsRequests(request.resource.data.toUid);
+      // Sender cancels or recipient declines.
+      allow delete: if inPair(requestId);
+    }
+
+    match /friendships/{pairId} {
+      allow get: if inPair(pairId);
+      allow list: if signedIn() && boundedList() && me() in resource.data.members;
+      // Only by accepting the other person's request, which is deleted in the same batch.
+      allow create: if active() && exists(docPath('profiles', me()))
+        && onlyKeys(['members', 'createdAt'])
+        && validPair(pairId, request.resource.data.members)
+        && request.resource.data.createdAt == request.time
+        && exists(docPath('friendRequests', otherIn(request.resource.data.members) + '_' + me()))
+        && !existsAfter(docPath('friendRequests', otherIn(request.resource.data.members) + '_' + me()))
+        && !blockedEitherWay(otherIn(request.resource.data.members));
+      allow delete: if inPair(pairId);
+    }
+
+    // ---------- Direct messages ----------
+
+    function canMessage(other) { return active() && friendsWith(other) && !blockedEitherWay(other); }
+
+    match /conversations/{pairId} {
+      allow get: if inPair(pairId);
+      allow list: if signedIn() && boundedList() && me() in resource.data.members;
+      allow create: if onlyKeys(['members', 'createdAt', 'lastMessageAt', 'lastMessageId'])
+        && validPair(pairId, request.resource.data.members)
+        && canMessage(otherIn(request.resource.data.members))
+        && request.resource.data.createdAt == request.time
+        && sentNow(pairId);
+      allow update: if signedIn() && me() in resource.data.members
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessageAt', 'lastMessageId'])
+        && canMessage(otherIn(resource.data.members))
+        && sentNow(pairId);
+
+      // The conversation may only point at a message the caller is writing in this same batch.
+      function sentNow(id) {
+        return request.resource.data.lastMessageAt == request.time
+          && request.resource.data.lastMessageId is string
+          && !exists(/databases/$(database)/documents/conversations/$(id)/messages/$(request.resource.data.lastMessageId))
+          && getAfter(/databases/$(database)/documents/conversations/$(id)/messages/$(request.resource.data.lastMessageId)).data.senderUid == me();
+      }
+
+      match /messages/{messageId} {
+        allow get: if inPair(pairId);
+        allow list: if inPair(pairId) && boundedList();
+        allow create: if inPair(pairId)
+          && onlyKeys(['senderUid', 'text', 'createdAt'])
+          && request.resource.data.senderUid == me()
+          && text(request.resource.data.text, 1, 1000)
+          && request.resource.data.createdAt == request.time
+          && existsAfter(docPath('conversations', pairId))
+          // Every message moves the inbox entry, which also limits a batch to one per conversation.
+          && getAfter(docPath('conversations', pairId)).data.lastMessageId == messageId
+          && canMessage(otherIn(getAfter(docPath('conversations', pairId)).data.members));
+        // No edits or deletes: messages stay as evidence for reports.
+      }
+    }
+
+    // ---------- Events ----------
+
+    function validEvent(e) {
+      return onlyKeys(['title', 'description', 'area', 'startsAt', 'endsAt', 'status', 'createdBy', 'updatedAt'])
+        && text(e.title, 3, 80) && text(e.description, 0, 2000) && text(e.area, 1, 80)
+        && e.startsAt is timestamp && e.endsAt is timestamp && e.endsAt > e.startsAt
+        && e.status in ['draft', 'published', 'cancelled']
+        && e.createdBy is string
+        && e.updatedAt == request.time;
+    }
+
+    match /events/{eventId} {
+      allow get: if isStaff() || (active() && resource.data.status in ['published', 'cancelled']);
+      allow list: if boundedList() && (isStaff() || (active() && resource.data.status in ['published', 'cancelled']));
+      allow create: if isAdmin() && validEvent(request.resource.data) && request.resource.data.createdBy == me();
+      allow update: if isAdmin() && validEvent(request.resource.data) && request.resource.data.createdBy == resource.data.createdBy;
+      // Cancel instead of deleting, so RSVPs are not orphaned.
+
+      match /rsvps/{uid} {
+        allow get: if isOwner(uid) || isStaff();
+        allow list: if isStaff() && boundedList();
+        allow create, update: if isOwner(uid) && active()
+          && get(docPath('events', eventId)).data.status == 'published'
+          && onlyKeys(['status', 'updatedAt'])
+          && request.resource.data.status in ['going', 'interested']
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // ---------- Safety ----------
+
+    // A reported message must be one the reporter received, copied exactly.
+    function validEvidence(d) {
+      return d.evidence.keys().hasOnly(['conversationId', 'messageId', 'text'])
+        && d.evidence.keys().hasAll(['conversationId', 'messageId', 'text'])
+        && d.evidence.conversationId == pair(me(), d.targetUid)
+        && get(/databases/$(database)/documents/conversations/$(d.evidence.conversationId)/messages/$(d.evidence.messageId)).data.senderUid == d.targetUid
+        && get(/databases/$(database)/documents/conversations/$(d.evidence.conversationId)/messages/$(d.evidence.messageId)).data.text == d.evidence.text;
+    }
+
+    match /reports/{reportId} {
+      allow get: if isStaff();
+      allow list: if isStaff() && boundedList();
+      // Suspended users may still report; only a finished account is needed.
+      allow create: if verified()
+        && exists(/databases/$(database)/documents/users/$(me())/private/account)
+        && request.resource.data.keys().hasOnly(['reporterUid', 'targetUid', 'reason', 'details', 'status', 'createdAt', 'evidence'])
+        && request.resource.data.keys().hasAll(['reporterUid', 'targetUid', 'reason', 'details', 'status', 'createdAt'])
+        && request.resource.data.reporterUid == me()
+        // Keep every report actionable by the moderate function.
+        && reportId.matches('^[A-Za-z0-9_-]{1,128}$')
+        && request.resource.data.targetUid is string
+        && request.resource.data.targetUid.matches('^[A-Za-z0-9-]{1,128}$')
+        && exists(docPath('profiles', request.resource.data.targetUid))
+        && request.resource.data.targetUid != me()
+        && request.resource.data.reason in ['harassment', 'hate', 'sexual', 'scam', 'impersonation', 'underage', 'other']
+        && text(request.resource.data.details, 0, 1000)
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time
+        && (!('evidence' in request.resource.data) || validEvidence(request.resource.data));
+    }
+
+    // Written only by the moderate Cloud Function (Admin SDK), so the audit trail cannot be edited.
+    match /moderationActions/{actionId} {
+      allow get: if isStaff();
+      allow list: if isStaff() && boundedList();
+    }
+    match /sanctions/{uid} { allow get: if isOwner(uid) || isStaff(); }
+  }
+}

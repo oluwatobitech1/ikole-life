@@ -1,0 +1,37 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Everything not listed here is denied.
+
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn() && request.auth.token.get('email_verified', false) == true && request.auth.token.get('role', 'user') == 'admin';
+    }
+    function sanctionPath() { return /databases/(default)/documents/sanctions/$(request.auth.uid); }
+    function active() {
+      return signedIn() && request.auth.token.get('email_verified', false) == true
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)/private/account)
+        && (!firestore.exists(sanctionPath())
+            || (firestore.get(sanctionPath()).data.until != null
+                && firestore.get(sanctionPath()).data.until < request.time));
+    }
+    function image(maxBytes) {
+      return request.resource.size < maxBytes
+        && request.resource.contentType in ['image/jpeg', 'image/png', 'image/webp'];
+    }
+
+    // No user uploads yet. An uploader can obtain a shareable download link for their own file,
+    // so uploads stay closed until trusted code can receive and review them.
+
+    // Approved avatars: written only by trusted server code.
+    match /public/avatars/{uid} {
+      allow get: if active();
+    }
+
+    match /public/events/{eventId}/cover {
+      allow get: if active();
+      allow create, update: if isAdmin() && image(5 * 1024 * 1024);
+      allow delete: if isAdmin();
+    }
+  }
+}

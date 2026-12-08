@@ -1,0 +1,109 @@
+// The playable world: what is placed, what is solid, and how a player moves through it.
+// Units are metres. x is east, z is south, y is up. The multiplayer server can reuse step().
+// The layout itself (roads, landmarks, buildings) is generated in town.ts.
+import { KINDS, type Footprint, type Placement } from "./kinds";
+import { BOUNDS, TOWN_PLACEMENTS } from "./town";
+
+export * from "./kinds";
+export { BOUNDS, LANDMARKS, PATCHES, ROADS, SPAWN, type Landmark, type Patch, type Road } from "./town";
+
+export const PLAYER_RADIUS = 0.35;
+export const WALK_SPEED = 3.6;
+export const RUN_SPEED = 6.2;
+
+export const PLACEMENTS: Placement[] = TOWN_PLACEMENTS;
+
+export type Collider = { x: number; z: number } & ({ halfW: number; halfD: number } | { radius: number });
+
+export function collidersFor(placements: Placement[]): Collider[] {
+  return placements.flatMap((p): Collider[] => {
+    const f: Footprint = KINDS[p.kind].footprint;
+    if (!f) return [];
+    if ("circle" in f) return [{ x: p.x, z: p.z, radius: f.circle }];
+    const [w, d] = (p.turn ?? 0) % 2 ? [f.box[1], f.box[0]] : f.box;
+    return [{ x: p.x, z: p.z, halfW: w / 2, halfD: d / 2 }];
+  });
+}
+export const COLLIDERS = collidersFor(PLACEMENTS);
+
+type Point = { x: number; z: number };
+
+/** Move a circle of `r` out of one collider, along the shortest way. */
+function pushOut(p: Point, c: Collider, r: number): void {
+  const dx = p.x - c.x;
+  const dz = p.z - c.z;
+  if ("radius" in c) {
+    const min = c.radius + r;
+    const d = Math.hypot(dx, dz);
+    if (d >= min) return;
+    const [ux, uz] = d > 1e-6 ? [dx / d, dz / d] : [0, 1];
+    p.x = c.x + ux * min;
+    p.z = c.z + uz * min;
+    return;
+  }
+  const nx = Math.max(-c.halfW, Math.min(c.halfW, dx));
+  const nz = Math.max(-c.halfD, Math.min(c.halfD, dz));
+  const ox = dx - nx;
+  const oz = dz - nz;
+  const d = Math.hypot(ox, oz);
+  if (d >= r) return;
+  if (d > 1e-6) {
+    p.x = c.x + nx + (ox / d) * r;
+    p.z = c.z + nz + (oz / d) * r;
+  } else if (c.halfW - Math.abs(dx) < c.halfD - Math.abs(dz)) {
+    p.x = c.x + (Math.sign(dx) || 1) * (c.halfW + r);
+  } else {
+    p.z = c.z + (Math.sign(dz) || 1) * (c.halfD + r);
+  }
+}
+
+// A coarse grid over the colliders, so a step only looks at what is close instead of at the whole town.
+const CELL = 16;
+type Grid = Map<string, Collider[]>;
+const grids = new WeakMap<Collider[], Grid>();
+const cellKey = (i: number, j: number) => `${i},${j}`;
+function gridFor(colliders: Collider[]): Grid {
+  let grid = grids.get(colliders);
+  if (grid) return grid;
+  grid = new Map();
+  for (const c of colliders) {
+    const [hw, hd] = "radius" in c ? [c.radius, c.radius] : [c.halfW, c.halfD];
+    const reach = PLAYER_RADIUS + 0.1;
+    for (let i = Math.floor((c.x - hw - reach) / CELL); i <= Math.floor((c.x + hw + reach) / CELL); i++)
+      for (let j = Math.floor((c.z - hd - reach) / CELL); j <= Math.floor((c.z + hd + reach) / CELL); j++) {
+        const key = cellKey(i, j);
+        const list = grid.get(key);
+        if (list) list.push(c); else grid.set(key, [c]);
+      }
+  }
+  grids.set(colliders, grid);
+  return grid;
+}
+const NONE: Collider[] = [];
+
+/** The colliders that could touch a player standing at (x, z). */
+export function collidersNear(x: number, z: number, colliders: Collider[] = COLLIDERS): Collider[] {
+  return gridFor(colliders).get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL))) ?? NONE;
+}
+
+/**
+ * One movement step. `input` is a direction in world space; longer than 1 is clamped.
+ * Long steps are split so that nothing can be jumped through.
+ */
+export function step(from: Point, input: Point, dt: number, run = false, colliders: Collider[] = COLLIDERS): Point {
+  const p = { x: from.x, z: from.z };
+  const length = Math.hypot(input.x, input.z);
+  if (!Number.isFinite(length) || !Number.isFinite(dt) || length === 0 || dt <= 0) return p;
+  const scale = Math.min(1, length) / length;
+  const distance = (run ? RUN_SPEED : WALK_SPEED) * Math.min(dt, 0.25);
+  const parts = Math.max(1, Math.ceil((distance * Math.min(1, length)) / 0.05));
+  const edge = PLAYER_RADIUS + 0.1;
+  for (let i = 0; i < parts; i++) {
+    p.x += (input.x * scale * distance) / parts;
+    p.z += (input.z * scale * distance) / parts;
+    for (const c of collidersNear(p.x, p.z, colliders)) pushOut(p, c, PLAYER_RADIUS);
+    p.x = Math.max(BOUNDS.minX + edge, Math.min(BOUNDS.maxX - edge, p.x));
+    p.z = Math.max(BOUNDS.minZ + edge, Math.min(BOUNDS.maxZ - edge, p.z));
+  }
+  return p;
+}
