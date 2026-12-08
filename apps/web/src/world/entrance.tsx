@@ -52,7 +52,6 @@ export function Entrance({ avatar, name, auto }: { avatar: Avatar; name: string;
         {!world && state !== "loading" && (
           <div className="flex flex-wrap justify-center gap-3">
             <Button id="enter-world" onClick={() => { started.current = true; void enter(); }}>{state === "failed" ? "Try again" : "Play"}</Button>
-            <ButtonLink href="/settings" variant="secondary">My avatar</ButtonLink>
           </div>
         )}
         {world && <world.App avatar={avatar} name={name} initialChoice={choice} onLeave={leave} />}
@@ -65,7 +64,7 @@ export function Entrance({ avatar, name, auto }: { avatar: Avatar; name: string;
       <div className="max-w-prose space-y-4">
         <StatusMessage status={{ kind: "error", message: "This browser or device can't show 3D graphics (WebGL 2 is unavailable)." }} />
         <p>Try an up-to-date Chrome, Edge, Firefox or Safari, and check that hardware acceleration is on. Your account and avatar still work.</p>
-        <ButtonLink href="/settings" variant="secondary">My avatar</ButtonLink>
+        <ButtonLink href="/" variant="secondary">Back</ButtonLink>
       </div>
     );
   }
