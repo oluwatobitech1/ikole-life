@@ -8,6 +8,7 @@
 // guesses and must be replaced once verified. Nothing here implies endorsement by any named institution.
 import { KINDS, type Kind, type Placement } from "./kinds";
 import { NEIGHBOURHOODS } from "./neighbourhoods";
+import type { Car } from "./vehicle";
 
 /** Pixels of the source screenshots to metres: 1 px is 1.2 m here (about 5.4 m in real life). */
 const SCALE = 1.2;
@@ -359,3 +360,25 @@ const walls = ["#ffffff", "#f4e4d0", "#d9ecf5", "#f7d9d9", "#e3f2d3", "#fff3b8",
 export const TOWN_PLACEMENTS: Placement[] = placements;
 export const LANDMARKS: Landmark[] = landmarks;
 export const PATCHES: Patch[] = patches;
+
+// ---- Parked cars: at the edge of the main roads, one close to where players start ----
+export const PARKED_CARS: Car[] = [];
+{
+  const colours = ["#b8232f", "#e8e8ea", "#1f3f7a", "#2a2d31", "#c8a24a", "#2f6b4f", "#7a7f85"];
+  const rand = random(41);
+  const lane = MAIN_WIDTH / 2 - 1.9;
+  const park = (x: number, z: number, heading: number) => {
+    if (!inside(x, z, 12) || blocked(x, z, 2.4)) return;
+    PARKED_CARS.push({ id: PARKED_CARS.length, x, z, heading, speed: 0, steer: 0, colour: colours[PARKED_CARS.length % colours.length] });
+  };
+  // The first car waits a short walk from the starting point, so players find it straight away.
+  const near = along(MAIN_ROADS[0].points, 3).filter((p) => Math.abs(Math.hypot(p.x - SPAWN.x, p.z - SPAWN.z) - 15) < 2)[0];
+  if (near) park(near.x - near.dz * lane, near.z + near.dx * lane, Math.atan2(near.dx, near.dz));
+  MAIN_ROADS.slice(0, 3).forEach((road, r) => {
+    along(road.points, 58, 24 + r * 9).forEach((p, i) => {
+      if (Math.hypot(p.x, p.z) > 340) return;
+      const side = (i + r) % 2 ? 1 : -1;
+      park(p.x - p.dz * side * lane, p.z + p.dx * side * lane, Math.atan2(p.dx, p.dz) + (rand() < 0.5 ? 0 : Math.PI));
+    });
+  });
+}

@@ -1,6 +1,9 @@
 import { z } from "zod";
 export * from "./model";
 export * from "./world";
+export * from "./vehicle";
+export * from "./interiors";
+export * from "./npcs";
 
 export const MIN_AGE = 18;
 /** Which draft of the guidelines and privacy notice was accepted. Must match firestore.rules. */

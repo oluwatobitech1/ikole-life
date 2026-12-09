@@ -6,7 +6,7 @@ import { NEIGHBOURHOODS } from "./neighbourhoods";
 import { BOUNDS, ROADS, TOWN_PLACEMENTS } from "./town";
 
 export * from "./kinds";
-export { BOUNDS, LANDMARKS, PATCHES, ROADS, SPAWN, type Landmark, type Patch, type Road } from "./town";
+export { BOUNDS, LANDMARKS, PARKED_CARS, PATCHES, ROADS, SPAWN, type Landmark, type Patch, type Road } from "./town";
 export { NEIGHBOURHOODS, type Neighbourhood } from "./neighbourhoods";
 
 export const PLAYER_RADIUS = 0.35;
@@ -28,10 +28,12 @@ export function collidersFor(placements: Placement[]): Collider[] {
 }
 export const COLLIDERS = collidersFor(PLACEMENTS);
 
-type Point = { x: number; z: number };
+export type Point = { x: number; z: number };
+/** A rectangle the player may stay inside: the town, or the inside of one room. */
+export type Area = { minX: number; maxX: number; minZ: number; maxZ: number };
 
 /** Move a circle of `r` out of one collider, along the shortest way. */
-function pushOut(p: Point, c: Collider, r: number): void {
+export function pushOut(p: Point, c: Collider, r: number): void {
   const dx = p.x - c.x;
   const dz = p.z - c.z;
   if ("radius" in c) {
@@ -88,11 +90,30 @@ export function collidersNear(x: number, z: number, colliders: Collider[] = COLL
   return gridFor(colliders).get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL))) ?? NONE;
 }
 
+/** Every collider within about one grid cell of (x, z), for things bigger than a person, such as a car. */
+export function collidersWithin(x: number, z: number, colliders: Collider[] = COLLIDERS): Collider[] {
+  const grid = gridFor(colliders);
+  const i = Math.floor(x / CELL), j = Math.floor(z / CELL);
+  const found = new Set<Collider>();
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const c of grid.get(cellKey(i + a, j + b)) ?? NONE) found.add(c);
+  return [...found];
+}
+
+/** Is a person standing at (x, z) clear of everything solid and inside the area? */
+export function isFree(x: number, z: number, colliders: Collider[] = COLLIDERS, area: Area = BOUNDS, extra: Collider[] = []): boolean {
+  if (x < area.minX + 0.5 || x > area.maxX - 0.5 || z < area.minZ + 0.5 || z > area.maxZ - 0.5) return false;
+  return [...collidersNear(x, z, colliders), ...extra].every((c) => {
+    const p = { x, z };
+    pushOut(p, c, PLAYER_RADIUS);
+    return Math.hypot(p.x - x, p.z - z) < 1e-6;
+  });
+}
+
 /**
  * One movement step. `input` is a direction in world space; longer than 1 is clamped.
  * Long steps are split so that nothing can be jumped through.
  */
-export function step(from: Point, input: Point, dt: number, run = false, colliders: Collider[] = COLLIDERS): Point {
+export function step(from: Point, input: Point, dt: number, run = false, colliders: Collider[] = COLLIDERS, area: Area = BOUNDS): Point {
   const p = { x: from.x, z: from.z };
   const length = Math.hypot(input.x, input.z);
   if (!Number.isFinite(length) || !Number.isFinite(dt) || length === 0 || dt <= 0) return p;
@@ -104,8 +125,8 @@ export function step(from: Point, input: Point, dt: number, run = false, collide
     p.x += (input.x * scale * distance) / parts;
     p.z += (input.z * scale * distance) / parts;
     for (const c of collidersNear(p.x, p.z, colliders)) pushOut(p, c, PLAYER_RADIUS);
-    p.x = Math.max(BOUNDS.minX + edge, Math.min(BOUNDS.maxX - edge, p.x));
-    p.z = Math.max(BOUNDS.minZ + edge, Math.min(BOUNDS.maxZ - edge, p.z));
+    p.x = Math.max(area.minX + edge, Math.min(area.maxX - edge, p.x));
+    p.z = Math.max(area.minZ + edge, Math.min(area.maxZ - edge, p.z));
   }
   return p;
 }
