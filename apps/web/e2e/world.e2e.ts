@@ -6,7 +6,7 @@ import { launch, open, register, see, verify } from "./helpers";
 
 let browser: Browser;
 let page: Page;
-type W = { x: number; z: number; yaw: number; done: { walk: boolean; look: boolean; run: boolean }; move: number; run: number; calls: number; triangles: number };
+type W = { x: number; z: number; yaw: number; mode: string; room: string | null; dancing: boolean; done: { walk: boolean; look: boolean; run: boolean }; move: number; run: number; calls: number; triangles: number };
 const worldOf = (p: Page) => p.evaluate(() => (window as unknown as { __world?: W }).__world);
 const pos = () => worldOf(page);
 const hold = async (key: string, ms: number) => { await page.keyboard.down(key); await page.waitForTimeout(ms); await page.keyboard.up(key); };
@@ -51,25 +51,62 @@ describe("the world", () => {
     await page.getByRole("button", { name: "Start walking" }).click();
     await page.waitForFunction(() => (window as unknown as { __world?: unknown }).__world !== undefined);
     const start = (await pos())!;
-    expect(start.z).toBeCloseTo(14, 0);
+    expect(start.z).toBeCloseTo(33, 0);
     await hold("KeyW", 1200);
     expect((await pos())!.z).toBeLessThan(start.z - 2);
     const { calls, triangles } = (await pos())!;
     console.log(`PERF draw calls ${calls}, triangles ${triangles}`);
-    expect(calls).toBeLessThan(40);
+    // One draw call per kind of building, plus roads, labels, cars and the townspeople close by.
+    expect(calls).toBeLessThan(450);
   });
-  it("is stopped by the hall and the boundary", async () => {
+  it("runs along the road without leaving the town", async () => {
     await page.keyboard.down("KeyW");
     await page.keyboard.down("ShiftLeft");
-    await page.waitForTimeout(8000);
+    await page.waitForTimeout(4000);
     await page.keyboard.up("ShiftLeft");
     await page.keyboard.up("KeyW");
-    // Reaches the paving in front of the hall but never the hall (front face at z = -12) or beyond.
     const p = (await pos())!;
-    expect(p.z).toBeGreaterThan(-12.2);
-    await page.screenshot({ path: process.env.SHOTS + "/world-hall.png" });
-    await hold("KeyD", 6000);
-    expect(Math.abs((await pos())!.x)).toBeLessThan(24);
+    expect(Number.isFinite(p.x) && Number.isFinite(p.z)).toBe(true);
+    expect(p.x).toBeGreaterThan(-420);
+    expect(p.x).toBeLessThan(520);
+    await page.screenshot({ path: process.env.SHOTS + "/world-street.png" });
+  });
+  it("goes into a house, sits down, dances and comes out again", async () => {
+    const teleport = (x: number, z: number) => page.evaluate(([a, b]) => (window as unknown as { __tp: (x: number, z: number) => void }).__tp(a, b), [x, z]);
+    const door = await page.evaluate(() => (window as unknown as { __doors: { x: number; z: number; room: string }[] }).__doors.find((d) => d.room === "house")!);
+    await teleport(door.x, door.z);
+    await page.waitForTimeout(2500);
+    await page.keyboard.press("KeyF");
+    await page.waitForFunction(() => (window as unknown as { __world: { room: string | null } }).__world.room === "house");
+    await teleport(3000.6, 1.9); // beside the sofa
+    await page.waitForTimeout(2500);
+    await page.keyboard.press("KeyF");
+    await page.waitForFunction(() => (window as unknown as { __world: { mode: string } }).__world.mode === "sit");
+    await page.keyboard.press("KeyF");
+    await page.waitForFunction(() => (window as unknown as { __world: { mode: string } }).__world.mode === "walk");
+    await page.keyboard.press("KeyG");
+    await page.waitForFunction(() => (window as unknown as { __world: { dancing: boolean } }).__world.dancing === true);
+    await page.screenshot({ path: process.env.SHOTS + "/world-room.png" });
+    await page.keyboard.press("KeyG");
+    await teleport(3000, 2.9); // by the door inside
+    await page.waitForTimeout(2500);
+    await page.keyboard.press("KeyF");
+    await page.waitForFunction(() => (window as unknown as { __world: { room: string | null } }).__world.room === null);
+  });
+  it("gets into a parked car, drives it and gets out", async () => {
+    const car = await page.evaluate(() => { const c = (window as unknown as { __cars: { x: number; z: number }[] }).__cars[0]; return { x: c.x, z: c.z }; });
+    await page.evaluate(([x, z]) => (window as unknown as { __tp: (x: number, z: number) => void }).__tp(x, z), [car.x + 2.5, car.z]);
+    await page.waitForTimeout(2500);
+    await page.keyboard.press("KeyF");
+    await page.waitForFunction(() => (window as unknown as { __world: { mode: string } }).__world.mode === "drive");
+    const before = (await pos())!;
+    await hold("KeyW", 2500);
+    const after = (await pos())!;
+    expect(Math.hypot(after.x - before.x, after.z - before.z)).toBeGreaterThan(4);
+    await page.screenshot({ path: process.env.SHOTS + "/world-car.png" });
+    await page.waitForFunction(() => Math.abs((window as unknown as { __cars: { speed: number }[] }).__cars[0].speed) < 3, undefined, { timeout: 15000 });
+    await page.keyboard.press("KeyF");
+    await page.waitForFunction(() => (window as unknown as { __world: { mode: string } }).__world.mode === "walk");
   });
   it("opens the menu with Escape and stops moving", async () => {
     await page.keyboard.press("Escape");

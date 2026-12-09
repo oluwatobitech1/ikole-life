@@ -4,11 +4,15 @@ import { Component, useCallback, useEffect, useRef, useState, type ReactNode } f
 import { createPortal } from "react-dom";
 import { Canvas } from "@react-three/fiber";
 import { PerformanceMonitor } from "@react-three/drei";
-import { SPAWN, whereAmI, type Avatar } from "@ikole/shared";
+import { SPAWN, whereAmI, type Avatar, type RoomId } from "@ikole/shared";
 import { Button } from "@/components/ui";
+import { Cars } from "./car";
 import { Coach } from "./coach";
 import { loadControls, markTutorial, saveControls, tutorialSeen, type ControlSettings } from "./controls-settings";
+import { newCars, newGame, type Prompt } from "./game";
 import { useInput } from "./input";
+import { Interior } from "./interior";
+import { People } from "./people";
 import { ControlsMenu } from "./menu";
 import { Joystick } from "./joystick";
 import { loadKit, type Kit } from "./kit";
@@ -58,12 +62,23 @@ export default function WorldApp({ avatar, name, initialChoice, onLeave }: { ava
   const [overlay] = useState(() => Object.assign(document.createElement("div"), { id: "world-root" }));
   const position = useRef<Position>({ ...SPAWN, facing: Math.PI });
   const quality = choice === "auto" ? auto : choice;
+  const game = useRef(newGame());
+  const cars = useRef(newCars());
+  const [room, setRoom] = useState<{ id: RoomId; name: string } | null>(null);
+  const [prompt, setPrompt] = useState<Prompt>(null);
+  const onRoom = useCallback((id: RoomId | null, name: string) => setRoom(id ? { id, name } : null), []);
+  const [status, setStatus] = useState("");
   // The neighbourhood and street the player is on, shown at the top. Checked twice a second.
   const [where, setWhere] = useState(() => whereAmI(SPAWN.x, SPAWN.z));
   useEffect(() => {
     const id = setInterval(() => {
       const next = whereAmI(position.current.x, position.current.z);
       setWhere((old) => (old.area === next.area && old.street === next.street ? old : next));
+      // A line about what the person is doing: speed while driving, how to stop dancing.
+      const g = game.current;
+      const driven = g.carId === null ? null : cars.current.find((c) => c.id === g.carId);
+      const line = g.mode === "drive" && driven ? `Driving · ${Math.round(Math.abs(driven.speed) * 3.6)} km/h` : g.dancing ? "Dancing · move or press G to stop" : g.mode === "sit" ? "Sitting · move or press F to stand" : "";
+      setStatus((old) => (old === line ? old : line));
     }, 500);
     return () => clearInterval(id);
   }, []);
@@ -134,8 +149,14 @@ export default function WorldApp({ avatar, name, initialChoice, onLeave }: { ava
               })}
             >
               {choice === "auto" && <PerformanceMonitor onDecline={decline} />}
-              <Scenery kit={load.kit} quality={quality} position={position} />
-              <Player avatar={avatar} input={input} position={position} />
+              {/* In a room the town is hidden, so nothing outside is drawn. */}
+              <group visible={!room}>
+                <Scenery kit={load.kit} quality={quality} position={position} />
+                <Cars cars={cars} position={position} />
+                {!room && <People position={position} crowd={SETTINGS[quality].crowd} />}
+              </group>
+              {room && <Interior room={room.id} />}
+              <Player avatar={avatar} input={input} position={position} game={game} cars={cars} onRoom={onRoom} onPrompt={setPrompt} />
             </Canvas>
           </SceneBoundary>
         </div>
@@ -143,9 +164,26 @@ export default function WorldApp({ avatar, name, initialChoice, onLeave }: { ava
 
       <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-2 p-3 pt-[calc(0.75rem+env(safe-area-inset-top))]">
         <div className="pointer-events-auto rounded-control bg-surface"><Button variant="secondary" onClick={onLeave}>Leave</Button></div>
-        <p className="order-last basis-full rounded-control bg-surface/90 px-3 py-1 text-center text-sm text-ink min-[480px]:order-none min-[480px]:basis-auto"><strong>{where.area}{where.street ? ` · ${where.street}` : ""}</strong><br />Prototype town: map layout, placeholder art<br />Single player: others can&apos;t see you yet</p>
+        <p className="order-last basis-full rounded-control bg-surface/90 px-3 py-1 text-center text-sm text-ink min-[480px]:order-none min-[480px]:basis-auto"><strong>{room ? `Inside ${room.name}` : `${where.area}${where.street ? ` · ${where.street}` : ""}`}</strong>{status && <><br />{status}</>}<br />Prototype town: map layout, placeholder art<br />Townspeople are computer-controlled: other players can&apos;t see you yet</p>
         <div className="pointer-events-auto"><Button onClick={toggleMenu} aria-expanded={menu}>Menu</Button></div>
       </div>
+      {ready && !menu && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-[calc(10.5rem+env(safe-area-inset-bottom))] flex justify-center min-[900px]:bottom-24">
+          {prompt && (
+            <button
+              type="button" data-testid="action-button"
+              onClick={() => { input.current.pressed.add("KeyF"); }}
+              className="pointer-events-auto min-h-12 rounded-full bg-indigo px-6 py-3 text-base font-semibold text-white shadow-lg ring-2 ring-white/80 active:scale-95"
+            >{touch ? "" : "F · "}{prompt.text}</button>
+          )}
+        </div>
+      )}
+      {touch && ready && !menu && (
+        <button
+          type="button" data-testid="dance-button" onClick={() => { input.current.pressed.add("KeyG"); }}
+          className={`absolute bottom-[calc(1.5rem+env(safe-area-inset-bottom))] ${settings.padSide === "right" ? "left-6" : "right-6"} size-16 rounded-full bg-black/40 text-sm font-semibold text-white ring-2 ring-white/70 active:scale-95`}
+        >Dance</button>
+      )}
       {touch && ready && !menu && <Joystick input={input} side={settings.padSide} />}
       {coach && ready && !menu && <Coach input={input} touch={touch} onFinish={finishCoach} />}
 

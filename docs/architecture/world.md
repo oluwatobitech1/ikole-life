@@ -39,6 +39,13 @@ over the whole town) can be reached from the spawn point.
 The sun, its shadow and the sky follow the player, so shadows stay sharp anywhere in town. Fog starts at 60 m and ends at 200 m. All buildings are drawn
 as one instanced draw call per kind (about 1,000 houses); the model is 31 KB.
 
+## Life in the town
+- **Townspeople** (`shared/npcs.ts`, `world/people.tsx`): 64 people walk along the roads and stand about. A person's place depends only on the clock, so everyone would see the same people in the same places (and a server can later send the same thing). Only those within 85 m are drawn (8, 16 or 24 depending on quality), using a lighter body than the player's.
+- **Cars** (`shared/vehicle.ts`, `world/car.tsx`): parked cars stand along the main roads, one a short walk from the start. F gets in; W/S accelerate and brake then reverse, A/D steer (on a phone, the pad: up, down, sideways). The car cannot pass buildings, trees or other cars, and F gets out only when slow. The camera swings round behind the car unless the player has just looked around.
+- **Rooms** (`shared/interiors.ts`, `world/interior.tsx`): every house, shop and hall has a door (named after the place when it has a label, such as FFC Eatery). F at the door goes in. Each kind of building has one room layout (house, shop, hall): placeholders, not copies of real buildings. Rooms are small separate spaces far from the town, so the same movement and collision code is used. F sits on a seat nearby, F again or any movement stands up; G dances anywhere; F at the inside door goes back out to the same spot.
+- **Controls**: F = get in or out, go through a door, sit or stand. G = dance. On a phone a button appears for F when something can be done, and a Dance button sits by the pad.
+- Tests: `shared/src/life.test.ts` (driving, rooms, doors, people), `controls-settings.test.ts` (sit and dance poses), and the end-to-end walk in `e2e/world.e2e.ts`.
+
 ## Quality
 Automatic picks low, medium or high from memory, cores, touch and Save-Data. Phones never start on high. In automatic mode the
 renderer steps down when the frame rate drops. Low: no shadows, no sky, no grass, pixel ratio 1, cheap materials. Antialiasing is decided when the world opens
@@ -50,7 +57,7 @@ While the world is open the rest of the page is made inert and scrolling is lock
 
 ## Not done
 Not tested on a real phone or screen reader. No frame-rate measurement (headless software rendering only).
-Buildings cannot be entered yet: no interiors, rooms, doors or shop counters. Not multiplayer: no other players, chat or saved position. Touch control feel is unverified on real touchscreens.
+Not multiplayer: no other real players, chat or saved position. The people in town are computer-controlled. Touch control feel is unverified on real touchscreens.
 Keyboard users can walk, but a screen reader user gets only the canvas label.
 
 ## Avatar and controls (Prompt 6)

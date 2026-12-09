@@ -20,8 +20,8 @@ export function QualitySelect({ value, onChange }: { value: QualityChoice; onCha
 export function Controls() {
   return (
     <dl className="space-y-1">
-      <div><dt className="inline font-semibold">Computer: </dt><dd className="inline">W A S D or arrow keys to walk, Shift to run, drag the mouse (or press Q and E) to turn the camera, R to put it behind you, scroll to zoom, Esc for the menu.</dd></div>
-      <div><dt className="inline font-semibold">Phone or tablet: </dt><dd className="inline">the round pad to walk (push to the edge to run), drag elsewhere to look around.</dd></div>
+      <div><dt className="inline font-semibold">Computer: </dt><dd className="inline">W A S D or arrow keys to walk, Shift to run, drag the mouse (or press Q and E) to turn the camera, R to put it behind you, scroll to zoom, Esc for the menu. F gets into a car, goes through a door or sits down, and G dances. In a car: W and S go and brake, A and D steer.</dd></div>
+      <div><dt className="inline font-semibold">Phone or tablet: </dt><dd className="inline">the round pad to walk (push to the edge to run), drag elsewhere to look around. Tap the big button that appears to get in a car, enter a building or sit; tap Dance to dance. In a car, push the pad up to go, down to brake and reverse, and sideways to steer.</dd></div>
     </dl>
   );
 }
