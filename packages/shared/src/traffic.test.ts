@@ -1,0 +1,39 @@
+import { describe, expect, it } from "vitest";
+import { CRUISE, newTraffic, stepTraffic, type TrafficCar } from "./traffic";
+import { lightState } from "./roadnet";
+
+describe("traffic", () => {
+  it("keeps every car moving sensibly for ten minutes", () => {
+    const cars = newTraffic(12);
+    const start = cars.map((c) => [c.x, c.z]);
+    let moved = 0;
+    for (let t = 0; t < 6000; t++) {
+      stepTraffic(cars, 0.1, t * 0.1);
+      for (const c of cars) {
+        expect(Number.isFinite(c.x) && Number.isFinite(c.z) && Number.isFinite(c.heading)).toBe(true);
+        expect(c.speed).toBeGreaterThanOrEqual(0);
+        expect(c.speed).toBeLessThanOrEqual(CRUISE + 1e-9);
+      }
+    }
+    cars.forEach((c, i) => { moved += Math.hypot(c.x - start[i][0], c.z - start[i][1]); });
+    expect(moved).toBeGreaterThan(100);
+  });
+  it("stops at a red light and goes again on green", () => {
+    const car: TrafficCar = { id: "t", type: "car", colour: "#fff", x: 0, z: 0, heading: Math.PI / 2, speed: CRUISE, pts: [[0, 0], [300, 0]], cum: [0, 300], stops: [{ s: 100, node: 5, group: 0 }], s: 40, seed: 1 };
+    // Node 5, group 0 turns red at t = 17 and stays red for 14 seconds.
+    expect(lightState(5, 0, 17.5)).toBe("red");
+    let now = 17;
+    for (let i = 0; i < 130; i++, now += 0.1) stepTraffic([car], 0.1, now);
+    expect(car.s).toBeLessThan(100);
+    expect(car.speed).toBeLessThan(0.5);
+    for (let i = 0; i < 150; i++, now += 0.1) stepTraffic([car], 0.1, now);
+    expect(car.s).toBeGreaterThan(100);
+  });
+  it("queues behind a car in front instead of driving through it", () => {
+    const lead: TrafficCar = { id: "a", type: "car", colour: "#fff", x: 30, z: 1.7, heading: Math.PI / 2, speed: 0, pts: [[0, 0], [300, 0]], cum: [0, 300], stops: [], s: 30, seed: 1 };
+    const back: TrafficCar = { ...lead, id: "b", x: 0, s: 0, speed: CRUISE, stops: [] };
+    // The lead car is parked on the road, so freeze its target by giving it nowhere to go: it is far ahead and slow.
+    for (let i = 0; i < 100; i++) { lead.speed = 0; stepTraffic([lead, back], 0.1, 0); lead.s = 30; }
+    expect(back.s).toBeLessThan(30);
+  });
+});

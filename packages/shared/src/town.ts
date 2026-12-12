@@ -338,7 +338,7 @@ export const VEHICLE_SPAWNS: VehicleSpawn[] = (() => {
     if (out.length >= 8) break;
     const side = out.length % 2 ? 1 : -1;
     const x = Math.round((p.x + -p.dz * side * 2.4) * 10) / 10, z = Math.round((p.z + p.dx * side * 2.4) * 10) / 10;
-    if (nearby(x, z).length > 0) continue;
+    if (blocked(x, z, 3)) continue; // not on top of a building, tree or lamp
     const type = out.length % 2 === 0 ? "car" : "bike";
     out.push({ id: `${type}-${out.length + 1}`, type, x, z, heading: Math.atan2(p.dx, p.dz), colour: colours[out.length % colours.length] });
   }
