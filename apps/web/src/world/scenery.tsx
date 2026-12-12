@@ -3,10 +3,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "rea
 import { useFrame } from "@react-three/fiber";
 import { Sky } from "@react-three/drei";
 import { CanvasTexture, Color, DirectionalLight, type Group, InstancedMesh, Matrix4, MeshLambertMaterial, SRGBColorSpace } from "three";
-import { LANDMARKS, PATCHES, PLACEMENTS, ROADS, type Kind, type Placement } from "@ikole/shared";
+import { LANDMARKS, PATCHES, PLACEMENTS, ROADS, type Kind, type Landmark, type Placement } from "@ikole/shared";
 import type { Kit, Model } from "./kit";
 import type { Position } from "./player";
-import { labelTexture, styleOf } from "./labels";
 import { roadGeometry } from "./roads";
 import { SETTINGS, type Quality } from "./quality";
 
@@ -32,17 +31,43 @@ function Instances({ model, places, low, shadows }: { model: Model; places: Plac
   return <instancedMesh ref={ref} args={[model.geometry, low ? cheap : model.material, places.length]} castShadow={shadows} receiveShadow />;
 }
 
-/** Names floating above places, neighbourhoods and streets. Street tags and shop names fade into the fog; major places and neighbourhoods stay readable. */
+/** Writes a name on a rounded plate. Returns the texture and its shape, so the label can be sized to its text. */
+function labelTexture(text: string, major: boolean) {
+  const canvas = document.createElement("canvas");
+  const g = canvas.getContext("2d")!;
+  const font = `bold ${major ? 40 : 34}px sans-serif`;
+  g.font = font;
+  const width = Math.ceil(g.measureText(text).width) + 44;
+  canvas.width = width;
+  canvas.height = 84;
+  g.font = font;
+  g.fillStyle = major ? "#26347a" : "rgba(34,40,49,0.88)";
+  g.beginPath();
+  g.roundRect(0, 0, width, 84, 22);
+  g.fill();
+  g.fillStyle = "#ffffff";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText(text, width / 2, 44);
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  return { texture, aspect: width / 84 };
+}
+
+/** Names of places, floating above them. Distant ordinary shops fade into the fog; major places stay readable. */
 function Labels() {
-  const labels = useMemo(() => LANDMARKS.map((l) => ({ l, style: styleOf(l), ...labelTexture(l.name, styleOf(l)) })), []);
+  const labels = useMemo(() => LANDMARKS.map((l) => ({ l, ...labelTexture(l.name, !!l.major) })), []);
   useEffect(() => () => labels.forEach(({ texture }) => texture.dispose()), [labels]);
   return (
     <>
-      {labels.map(({ l, style, texture, aspect }, i) => (
-        <sprite key={i} position={[l.x, l.height, l.z]} scale={[style.height * aspect, style.height, 1]}>
-          <spriteMaterial map={texture} transparent depthWrite={false} fog={style.fog} />
-        </sprite>
-      ))}
+      {labels.map(({ l, texture, aspect }: { l: Landmark; texture: CanvasTexture; aspect: number }) => {
+        const h = l.major ? 2.2 : 1.5;
+        return (
+          <sprite key={l.name} position={[l.x, l.height, l.z]} scale={[h * aspect, h, 1]}>
+            <spriteMaterial map={texture} transparent depthWrite={false} fog={!l.major} />
+          </sprite>
+        );
+      })}
     </>
   );
 }

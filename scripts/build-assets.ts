@@ -4,7 +4,7 @@ import { Document, NodeIO } from "@gltf-transform/core";
 import { EXTMeshoptCompression, KHRMeshQuantization } from "@gltf-transform/extensions";
 import { meshopt, weld } from "@gltf-transform/functions";
 import { MeshoptEncoder } from "meshoptimizer";
-import { BoxGeometry, BufferGeometry, Color, ConeGeometry, CylinderGeometry, IcosahedronGeometry, Matrix4, Vector3 } from "three";
+import { BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, CylinderGeometry, IcosahedronGeometry, Matrix4, Vector3 } from "three";
 import { mkdirSync } from "node:fs";
 import { KINDS, type Kind } from "../packages/shared/src/world";
 
@@ -19,6 +19,27 @@ const roof = (w: number, d: number, h: number, colour: string, y: number) => {
   const g = new ConeGeometry(Math.SQRT1_2, h, 4).rotateY(Math.PI / 4).scale(w, 1, d);
   return part(g, colour, 0, y + h / 2, 0);
 };
+/** Lumpy, smooth-shaded clumps of foliage: a sphere pushed in and out by a smooth function of position, so a clump looks grown, not machined. */
+function clumps(seed: number, spec: [number, number, number, number][], colours: string[]): Part[] {
+  return spec.map(([x, y, z, r], i) => {
+    const g = new IcosahedronGeometry(r, 2);
+    const pos = g.getAttribute("position");
+    const normal = new Float32Array(pos.count * 3);
+    const v = new Vector3();
+    const phase = seed * 0.37 + i * 1.9;
+    for (let k = 0; k < pos.count; k++) {
+      v.fromBufferAttribute(pos, k);
+      const d = v.clone().normalize();
+      // Same position gives the same push, so the surface stays closed.
+      const bump = 1 + 0.1 * Math.sin(d.x * 5.1 + phase) * Math.cos(d.y * 4.3 + phase * 0.7) + 0.07 * Math.sin(d.z * 7.3 + d.x * 3.1 + phase);
+      pos.setXYZ(k, d.x * r * bump, d.y * r * bump * 0.86, d.z * r * bump);
+      normal.set([d.x, d.y, d.z], k * 3);
+    }
+    g.setAttribute("normal", new BufferAttribute(normal, 3));
+    g.userData.smooth = true;
+    return part(g, colours[i % colours.length], x, y, z);
+  });
+}
 const size = (kind: Kind) => (KINDS[kind].footprint as { box: [number, number] }).box;
 
 /** Doors and windows are thin slabs on the +z face, kept inside the footprint. */
@@ -48,12 +69,14 @@ const models: Record<Exclude<Kind, "post">, Part[]> = {
     ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z]) => post(0.18, 3, "#7a5536", x * 2.7, z * 2.7)),
     roof(7, 7, 1.4, "#9c4a30", 3),
   ],
+  // Organic foliage: several overlapping, slightly lumpy clumps in different greens, not one smooth ball.
   tree: [
-    post(0.3, 2.4, "#6b4a2f"),
-    part(new IcosahedronGeometry(1.7, 0), "#3f7a3a", 0, 3.5, 0),
-    part(new IcosahedronGeometry(1.2, 0), "#4f8f43", 0.7, 4.4, 0.3),
+    part(new CylinderGeometry(0.16, 0.34, 2.8, 8), "#5e4430", 0, 1.4, 0),
+    part(new CylinderGeometry(0.06, 0.12, 1.4, 6).rotateZ(0.7), "#5e4430", 0.45, 3.0, 0),
+    part(new CylinderGeometry(0.05, 0.1, 1.2, 6).rotateZ(-0.7), "#5e4430", -0.4, 3.1, 0.1),
+    ...clumps(0x7a1, [[0, 4.1, 0, 1.5], [0.9, 3.7, 0.3, 1.1], [-0.9, 3.6, -0.2, 1.15], [0.2, 4.9, -0.2, 1.0], [-0.3, 3.5, 0.9, 1.0], [0.4, 3.6, -0.9, 0.95]], ["#2f6a34", "#3f7a3a", "#4f8f43", "#376f3a"]),
   ],
-  shrub: [part(new IcosahedronGeometry(0.6, 0), "#4c8a3f", 0, 0.45, 0)],
+  shrub: clumps(0x5b3, [[0, 0.42, 0, 0.5], [0.4, 0.34, 0.15, 0.38], [-0.38, 0.32, -0.1, 0.4], [0.05, 0.3, 0.4, 0.34], [-0.1, 0.55, -0.1, 0.34]], ["#3d7a37", "#4c8a3f", "#5a9a47", "#356f33"]),
   grass: [0, 1, 2].map((i) => part(new ConeGeometry(0.07, 0.4, 3), "#6f9a45", (i - 1) * 0.12, 0.2, (i % 2) * 0.1)),
   bench: [
     box(1.8, 0.1, 0.5, "#8a5a33", 0, 0.5, 0), box(1.8, 0.45, 0.08, "#8a5a33", 0, 0.82, -0.25),
@@ -74,7 +97,7 @@ async function main() {
     const positions: number[] = [], normals: number[] = [], colours: number[] = [];
     for (const { geometry, colour } of parts) {
       const flat = geometry.index ? geometry.toNonIndexed() : geometry;
-      flat.computeVertexNormals();
+      if (!geometry.userData.smooth) flat.computeVertexNormals();
       const c = new Color(colour);
       const p = flat.getAttribute("position"), n = flat.getAttribute("normal"), v = new Vector3();
       for (let i = 0; i < p.count; i++) {

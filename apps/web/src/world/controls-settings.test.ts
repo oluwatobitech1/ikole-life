@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CONTROLS, damp, dancePose, IDLE, parseControls, pose, SITTING, turnBetween, updateBlend } from "./controls-settings";
+import { DEFAULT_CONTROLS, damp, IDLE, parseControls, pose, turnBetween, updateBlend } from "./controls-settings";
 
 describe("control settings", () => {
   it("falls back to defaults for missing, wrong or hostile input", () => {
@@ -58,24 +58,5 @@ describe("animation blending", () => {
     expect(walk.leg * walk.arm).toBeLessThan(0);
     expect(walk.lean).toBe(0);
     expect(pose({ move: 1, run: 1 }, 0, 0).lean).toBeGreaterThan(0);
-  });
-});
-
-describe("sitting and dancing", () => {
-  it("sits with the hips lowered, thighs forward and shins down", () => {
-    expect(SITTING.bodyY).toBeLessThan(-0.2);
-    expect(SITTING.legs[0] + SITTING.shins[0]).toBeCloseTo(0, 1);
-  });
-  it("dances with arms raised, moving, and never goes out of range", () => {
-    const seen = new Set<number>();
-    for (let t = 0; t < 20; t += 0.05) {
-      const d = dancePose(t);
-      for (const v of [...d.legs, ...d.shins, ...d.arms, d.spread, d.elbow, d.bodyY, d.lean, d.twist, d.sway]) expect(Number.isFinite(v)).toBe(true);
-      expect(Math.max(...d.arms)).toBeLessThan(-1.5);
-      expect(Math.min(...d.shins)).toBeGreaterThanOrEqual(0);
-      expect(Math.abs(d.twist)).toBeLessThan(0.5);
-      seen.add(Math.round(d.legs[0] * 100));
-    }
-    expect(seen.size).toBeGreaterThan(10);
   });
 });

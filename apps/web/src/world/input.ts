@@ -3,10 +3,7 @@ import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent 
 import { DEFAULT_CONTROLS, type ControlSettings } from "./controls-settings";
 
 export type Input = {
-  keys: Set<string>;
-  /** One-shot actions (F, G) waiting for the next frame. Kept apart from `keys` so a very quick tap is never lost. */
-  pressed: Set<string>;
-  stick: { x: number; y: number }; yaw: number; pitch: number; distance: number;
+  keys: Set<string>; stick: { x: number; y: number }; yaw: number; pitch: number; distance: number;
   settings: ControlSettings;
   /** Set by "R": the yaw to ease towards, so the camera ends up behind the player. */
   recentre: number | null;
@@ -15,13 +12,13 @@ export type Input = {
   walked: number; looked: number;
 };
 
-const MOVE_KEYS = ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight", "KeyQ", "KeyE", "KeyR", "KeyF", "KeyG"];
+const MOVE_KEYS = ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight", "KeyQ", "KeyE", "KeyR", "KeyF"];
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 
 /** What the player is pressing. Kept in a ref: it changes far more often than React should render. */
 export function useInput(paused: boolean, onEscape: () => void, settings: ControlSettings = DEFAULT_CONTROLS) {
   const input = useRef<Input>({
-    keys: new Set(), pressed: new Set(), stick: { x: 0, y: 0 }, yaw: 0, pitch: 0.38, distance: 7, settings, recentre: null,
+    keys: new Set(), stick: { x: 0, y: 0 }, yaw: 0, pitch: 0.38, distance: 7, settings, recentre: null,
     done: { walk: false, look: false, run: false }, walked: 0, looked: 0,
   });
   const drag = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -29,7 +26,7 @@ export function useInput(paused: boolean, onEscape: () => void, settings: Contro
 
   useEffect(() => {
     const state = input.current;
-    const release = () => { state.keys.clear(); state.pressed.clear(); state.stick = { x: 0, y: 0 }; drag.current = null; };
+    const release = () => { state.keys.clear(); state.stick = { x: 0, y: 0 }; drag.current = null; };
     if (paused) release();
     const down = (e: KeyboardEvent) => {
       if (e.code === "Escape") {
@@ -47,8 +44,6 @@ export function useInput(paused: boolean, onEscape: () => void, settings: Contro
       if ((e.target as HTMLElement | null)?.closest?.("select, input, textarea, button")) return;
       e.preventDefault();
       if (e.code === "KeyR") { if (!e.repeat) state.recentre = null; state.keys.add(e.code); return; }
-      // F (get in, get out, sit) and G (dance) act once per press, not while held.
-      if (e.code === "KeyF" || e.code === "KeyG") { if (!e.repeat) state.pressed.add(e.code); return; }
       state.keys.add(e.code);
     };
     const up = (e: KeyboardEvent) => state.keys.delete(e.code);

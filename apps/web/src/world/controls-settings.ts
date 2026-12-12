@@ -61,34 +61,13 @@ export function pose(b: Blend, phase: number, time: number) {
     arm: -swing * (0.55 * b.move + 0.3 * b.run),
     knee: [Math.max(0, -lift) * kneeMax, Math.max(0, lift) * kneeMax] as [number, number],
     elbow: 0.12 + 0.25 * b.move + 0.7 * b.run,
+    /** Chest and head turn against the hips, which is what makes a walk look like a person's. */
+    twist: swing * (0.1 * b.move + 0.08 * b.run),
+    /** Heel-first, then toe-off: the foot tips up as the leg swings forward and down as it pushes off. */
+    foot: [swing * 0.35 * (b.move + b.run), -swing * 0.35 * (b.move + b.run)] as [number, number],
+    wrist: 0.2 * b.move + 0.35 * b.run,
     bob: Math.abs(swing) * (0.03 * b.move + 0.02 * b.run),
     lean: 0.12 * b.run,
     breathe: Math.sin(time * 2) * 0.012 * (1 - b.move),
-  };
-}
-
-/** What the limbs do for the extra actions. Angles in radians; `legs`, `shins`, `arms` are [left, right]. */
-export type Emote = {
-  legs: [number, number]; shins: [number, number]; arms: [number, number]; spread: number; elbow: number;
-  bodyY: number; lean: number; twist: number; sway: number;
-};
-
-/** Sitting on a seat about 45 cm high: thighs forward, shins down, hands resting in the lap. */
-export const SITTING: Emote = { legs: [-1.5, -1.5], shins: [1.5, 1.5], arms: [-0.55, -0.55], spread: 0.08, elbow: 1.0, bodyY: -0.28, lean: 0.04, twist: 0, sway: 0 };
-
-/** A dance: arms up and swinging, knees bending to the beat, hips swaying, body turning a little. `t` is in seconds. */
-export function dancePose(t: number): Emote {
-  const beat = t * 7;
-  const s = Math.sin(beat), half = Math.sin(beat * 0.5);
-  return {
-    legs: [0.28 * s, -0.28 * s],
-    shins: [Math.max(0, s) * 0.8, Math.max(0, -s) * 0.8],
-    arms: [-2.3 + 0.55 * s, -2.3 - 0.55 * s],
-    spread: 0.35 + 0.15 * Math.sin(beat * 2),
-    elbow: 0.45 + 0.4 * (0.5 + 0.5 * Math.sin(beat * 2)),
-    bodyY: -0.04 - Math.abs(s) * 0.07,
-    lean: 0.05 * Math.sin(beat * 2),
-    twist: 0.35 * half,
-    sway: 0.12 * half,
   };
 }

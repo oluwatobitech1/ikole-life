@@ -4,19 +4,20 @@ import { Component, useCallback, useEffect, useRef, useState, type ReactNode } f
 import { createPortal } from "react-dom";
 import { Canvas } from "@react-three/fiber";
 import { PerformanceMonitor } from "@react-three/drei";
-import { SPAWN, whereAmI, type Avatar, type RoomId } from "@ikole/shared";
+import { formatNaira, newFleet, SPAWN, type Build, type Look } from "@ikole/shared";
 import { Button } from "@/components/ui";
-import { Cars } from "./car";
 import { Coach } from "./coach";
 import { loadControls, markTutorial, saveControls, tutorialSeen, type ControlSettings } from "./controls-settings";
-import { newCars, newGame, type Prompt } from "./game";
 import { useInput } from "./input";
-import { Interior } from "./interior";
-import { People } from "./people";
 import { ControlsMenu } from "./menu";
+import { Phone } from "./phone";
+import { GameAudio, saveSound, soundWanted } from "./audio";
+import { PhoneApps } from "./phone-apps";
+import { useWallet } from "./wallet-store";
 import { Joystick } from "./joystick";
 import { loadKit, type Kit } from "./kit";
-import { Player, type Position } from "./player";
+import { Player, type Drive, type Position } from "./player";
+import { Vehicles } from "./vehicles";
 import { detectQuality, lower, saveChoice, SETTINGS, thisDevice, type Quality, type QualityChoice } from "./quality";
 import { QualitySelect } from "./quality-select";
 import { Scenery } from "./scenery";
@@ -48,7 +49,7 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-export default function WorldApp({ avatar, name, initialChoice, onLeave }: { avatar: Avatar; name: string; initialChoice: QualityChoice; onLeave: () => void }) {
+export default function WorldApp({ avatar, build, name, initialChoice, onLeave }: { avatar: Look; build?: Build; name: string; initialChoice: QualityChoice; onLeave: () => void }) {
   const [load, setLoad] = useState<Load>({ state: "loading", progress: 0 });
   const [attempt, setAttempt] = useState(0);
   const [crashed, setCrashed] = useState(false);
@@ -56,32 +57,33 @@ export default function WorldApp({ avatar, name, initialChoice, onLeave }: { ava
   const [choice, setChoice] = useState<QualityChoice>(initialChoice);
   const [settings, setSettings] = useState<ControlSettings>(loadControls);
   const [coach, setCoach] = useState(() => !tutorialSeen());
+  const [phone, setPhone] = useState(false);
+  const { wallet, apply } = useWallet();
+  const [sound, setSound] = useState(soundWanted);
+  const audio = useRef<GameAudio | null>(null);
+  // Browsers only allow sound after a click or key press, so the music starts on the first one.
+  useEffect(() => {
+    const a = new GameAudio();
+    a.setOn(soundWanted());
+    audio.current = a;
+    const begin = () => a.start();
+    window.addEventListener("pointerdown", begin);
+    window.addEventListener("keydown", begin);
+    return () => { window.removeEventListener("pointerdown", begin); window.removeEventListener("keydown", begin); a.stop(); audio.current = null; };
+  }, []);
+  const toggleSound = () => { const next = !sound; setSound(next); saveSound(next); audio.current?.setOn(next); audio.current?.start(); };
+  const onStep = useCallback(() => audio.current?.footstep(), []);
+  const onEngine = useCallback((level: number | null) => audio.current?.engine(level), []);
+  // Every car and bike in town, and which one (if any) the player is driving.
+  const fleet = useRef(newFleet());
+  const drive = useRef<Drive>({ id: null });
+  const [vehiclePrompt, setVehiclePrompt] = useState<string | null>(null);
   const [auto, setAuto] = useState<Quality>(() => detectQuality(thisDevice()));
   const [touch] = useState(() => matchMedia("(any-pointer: coarse)").matches);
   const [antialias] = useState(() => (choice === "auto" ? auto : choice) !== "low");
   const [overlay] = useState(() => Object.assign(document.createElement("div"), { id: "world-root" }));
   const position = useRef<Position>({ ...SPAWN, facing: Math.PI });
   const quality = choice === "auto" ? auto : choice;
-  const game = useRef(newGame());
-  const cars = useRef(newCars());
-  const [room, setRoom] = useState<{ id: RoomId; name: string } | null>(null);
-  const [prompt, setPrompt] = useState<Prompt>(null);
-  const onRoom = useCallback((id: RoomId | null, name: string) => setRoom(id ? { id, name } : null), []);
-  const [status, setStatus] = useState("");
-  // The neighbourhood and street the player is on, shown at the top. Checked twice a second.
-  const [where, setWhere] = useState(() => whereAmI(SPAWN.x, SPAWN.z));
-  useEffect(() => {
-    const id = setInterval(() => {
-      const next = whereAmI(position.current.x, position.current.z);
-      setWhere((old) => (old.area === next.area && old.street === next.street ? old : next));
-      // A line about what the person is doing: speed while driving, how to stop dancing.
-      const g = game.current;
-      const driven = g.carId === null ? null : cars.current.find((c) => c.id === g.carId);
-      const line = g.mode === "drive" && driven ? `Driving · ${Math.round(Math.abs(driven.speed) * 3.6)} km/h` : g.dancing ? "Dancing · move or press G to stop" : g.mode === "sit" ? "Sitting · move or press F to stand" : "";
-      setStatus((old) => (old === line ? old : line));
-    }, 500);
-    return () => clearInterval(id);
-  }, []);
 
   const closeMenu = useCallback(() => {
     try { localStorage.setItem(HELPED, "1"); } catch { /* shown again next time */ }
@@ -100,7 +102,7 @@ export default function WorldApp({ avatar, name, initialChoice, onLeave }: { ava
     lastStep.current = now;
     setAuto(lower);
   }, []);
-  const { input, look, resetTutorial } = useInput(menu || load.state !== "ready" || crashed, toggleMenu, settings);
+  const { input, look, resetTutorial } = useInput(menu || phone || load.state !== "ready" || crashed, toggleMenu, settings);
   const finishCoach = useCallback(() => { markTutorial(true); setCoach(false); }, []);
   const replay = () => { markTutorial(false); resetTutorial(); setCoach(true); setMenu(false); };
   const changeSettings = (s: ControlSettings) => { setSettings(s); saveControls(s); };
@@ -149,14 +151,9 @@ export default function WorldApp({ avatar, name, initialChoice, onLeave }: { ava
               })}
             >
               {choice === "auto" && <PerformanceMonitor onDecline={decline} />}
-              {/* In a room the town is hidden, so nothing outside is drawn. */}
-              <group visible={!room}>
-                <Scenery kit={load.kit} quality={quality} position={position} />
-                <Cars cars={cars} position={position} />
-                {!room && <People position={position} crowd={SETTINGS[quality].crowd} />}
-              </group>
-              {room && <Interior room={room.id} />}
-              <Player avatar={avatar} input={input} position={position} game={game} cars={cars} onRoom={onRoom} onPrompt={setPrompt} />
+              <Scenery kit={load.kit} quality={quality} position={position} />
+              <Vehicles fleet={fleet} />
+              <Player avatar={avatar} build={build} input={input} position={position} fleet={fleet} drive={drive} onStep={onStep} onPrompt={setVehiclePrompt} onEngine={onEngine} />
             </Canvas>
           </SceneBoundary>
         </div>
@@ -164,25 +161,22 @@ export default function WorldApp({ avatar, name, initialChoice, onLeave }: { ava
 
       <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-2 p-3 pt-[calc(0.75rem+env(safe-area-inset-top))]">
         <div className="pointer-events-auto rounded-control bg-surface"><Button variant="secondary" onClick={onLeave}>Leave</Button></div>
-        <p className="order-last basis-full rounded-control bg-surface/90 px-3 py-1 text-center text-sm text-ink min-[480px]:order-none min-[480px]:basis-auto"><strong>{room ? `Inside ${room.name}` : `${where.area}${where.street ? ` · ${where.street}` : ""}`}</strong>{status && <><br />{status}</>}<br />Prototype town: map layout, placeholder art<br />Townspeople are computer-controlled: other players can&apos;t see you yet</p>
-        <div className="pointer-events-auto"><Button onClick={toggleMenu} aria-expanded={menu}>Menu</Button></div>
-      </div>
-      {ready && !menu && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-[calc(10.5rem+env(safe-area-inset-bottom))] flex justify-center min-[900px]:bottom-24">
-          {prompt && (
-            <button
-              type="button" data-testid="action-button"
-              onClick={() => { input.current.pressed.add("KeyF"); }}
-              className="pointer-events-auto min-h-12 rounded-full bg-indigo px-6 py-3 text-base font-semibold text-white shadow-lg ring-2 ring-white/80 active:scale-95"
-            >{touch ? "" : "F · "}{prompt.text}</button>
-          )}
+        <div className="order-last basis-full rounded-panel bg-surface/90 px-4 py-2 text-center text-sm text-ink shadow min-[480px]:order-none min-[480px]:basis-auto">
+          <p className="font-display text-base font-bold text-indigo">Ikole-Ekiti</p>
+          <p className="font-semibold text-ink">{formatNaira(wallet.balance)}</p>
         </div>
-      )}
-      {touch && ready && !menu && (
-        <button
-          type="button" data-testid="dance-button" onClick={() => { input.current.pressed.add("KeyG"); }}
-          className={`absolute bottom-[calc(1.5rem+env(safe-area-inset-bottom))] ${settings.padSide === "right" ? "left-6" : "right-6"} size-16 rounded-full bg-black/40 text-sm font-semibold text-white ring-2 ring-white/70 active:scale-95`}
-        >Dance</button>
+        <div className="pointer-events-auto flex gap-2">
+          <div className="rounded-control bg-surface"><Button variant="secondary" onClick={toggleSound} aria-pressed={sound}>{sound ? "Sound on" : "Sound off"}</Button></div>
+          <div className="rounded-control bg-surface"><Button variant="secondary" onClick={() => ready && !menu && setPhone(true)} aria-expanded={phone}>Phone</Button></div>
+          <Button onClick={toggleMenu} aria-expanded={menu}>Menu</Button>
+        </div>
+      </div>
+      {vehiclePrompt && ready && !menu && !phone && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-28 flex justify-center px-4 min-[640px]:bottom-10">
+          <div className="pointer-events-auto rounded-control bg-surface shadow-lg">
+            <Button onClick={() => input.current.keys.add("KeyF")}>{vehiclePrompt}</Button>
+          </div>
+        </div>
       )}
       {touch && ready && !menu && <Joystick input={input} side={settings.padSide} />}
       {coach && ready && !menu && <Coach input={input} touch={touch} onFinish={finishCoach} />}
@@ -206,6 +200,11 @@ export default function WorldApp({ avatar, name, initialChoice, onLeave }: { ava
           <QualitySelect value={choice} onChange={(v) => { setChoice(v); saveChoice(v); }} />
           <div className="flex flex-wrap gap-3"><Button onClick={retry}>Restart</Button>{leave}</div>
         </Panel>
+      )}
+      {phone && ready && !menu && (
+        <Phone title="Phone" onClose={() => setPhone(false)}>
+          <PhoneApps wallet={wallet} apply={apply} />
+        </Phone>
       )}
       {menu && ready && (
         <Panel title={firstVisit ? "How to get around" : "Controls and settings"}>

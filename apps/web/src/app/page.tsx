@@ -1,37 +1,19 @@
-import { TownArt } from "@/components/town-art";
-import { ButtonLink } from "@/components/ui";
+"use client";
+import { useEffect, useState } from "react";
+import { characterById, type Character } from "@ikole/shared";
+import { CharacterPicker } from "@/components/character-picker";
+import { Entrance } from "@/world/entrance";
 
-const features = [
-  ["Make it yours", "Pick a name and put together your avatar.", "Available now"],
-  ["Walk the town", "Try a small placeholder area on a phone or computer.", "Prototype"],
-  ["Meet people", "See other players move, chat, and add friends.", "Planned"],
-  ["Stay safe", "Block, report and human moderation, ready before chat opens.", "Planned"],
-];
+const KEY = "ikole:character";
+const remembered = (): string | null => { try { return localStorage.getItem(KEY); } catch { return null; } };
+const remember = (id: string | null) => { try { if (id) localStorage.setItem(KEY, id); else localStorage.removeItem(KEY); } catch { /* not remembered */ } };
 
+/** The front door is the game. A returning player lands straight in as their character; a new one picks first. */
 export default function Home() {
-  return (
-    <div className="mx-auto max-w-5xl px-4 py-10 sm:py-14">
-      <div className="grid items-center gap-8 md:grid-cols-[2fr_3fr]">
-        <div>
-          <h1>Your Town. Your People. Your World.</h1>
-          <p className="mt-4 text-lg text-muted">Ikole Life is a virtual world in your browser, inspired by Ikole-Ekiti. It is being built now: you can create an account and your avatar, and walk around a small prototype area.</p>
-          <div className="mt-6 flex flex-wrap gap-3">
-            <ButtonLink href="/sign-up">Create account</ButtonLink>
-            <ButtonLink href="/how-it-works" variant="secondary">See how it works</ButtonLink>
-          </div>
-        </div>
-        <TownArt />
-      </div>
-      <h2 className="mt-16">What you can do, and what is coming</h2>
-      <ul className="mt-4 divide-y divide-line border-y border-line">
-        {features.map(([title, text, state]) => (
-          <li key={title} className="grid gap-1 py-4 sm:grid-cols-[12rem_1fr_8rem] sm:items-baseline sm:gap-4">
-            <h3>{title}</h3>
-            <p className="text-muted">{text}</p>
-            <p className={`text-sm font-semibold sm:text-right ${state !== "Available now" ? "text-laterite" : "text-leaf"}`}>{state}</p>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
+  // undefined while we check this device, null when there is no saved choice.
+  const [chosen, setChosen] = useState<Character | null | undefined>(undefined);
+  useEffect(() => { const id = remembered(); setChosen(id ? characterById(id) : null); }, []);
+  if (chosen === undefined) return null;
+  if (chosen === null) return <CharacterPicker onPlay={(c) => { remember(c.id); setChosen(c); }} />;
+  return <Entrance auto avatar={chosen.look} build={chosen.build} name={chosen.name} onChangeCharacter={() => { remember(null); setChosen(null); }} />;
 }

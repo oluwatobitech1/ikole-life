@@ -2,10 +2,10 @@
 export type Quality = "low" | "medium" | "high";
 export type QualityChoice = Quality | "auto";
 
-export const SETTINGS: Record<Quality, { maxDpr: number; shadowMap: number; detail: boolean; sky: boolean; /** Most townspeople drawn at once. */ crowd: number }> = {
-  low: { maxDpr: 1, shadowMap: 0, detail: false, sky: false, crowd: 8 },
-  medium: { maxDpr: 1.5, shadowMap: 1024, detail: true, sky: true, crowd: 16 },
-  high: { maxDpr: 2, shadowMap: 2048, detail: true, sky: true, crowd: 24 },
+export const SETTINGS: Record<Quality, { maxDpr: number; shadowMap: number; detail: boolean; sky: boolean }> = {
+  low: { maxDpr: 1, shadowMap: 0, detail: false, sky: false },
+  medium: { maxDpr: 1.5, shadowMap: 1024, detail: true, sky: true },
+  high: { maxDpr: 2, shadowMap: 2048, detail: true, sky: true },
 };
 
 export type Device = { touch: boolean; memoryGb?: number; cores?: number; saveData?: boolean };

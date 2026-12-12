@@ -38,6 +38,8 @@ export class GameAudio {
 
   stop() {
     window.clearInterval(this.timer);
+    this.engineOsc = null;
+    this.engineGain = null;
     void this.ctx?.close();
     this.ctx = null;
     this.master = null;
@@ -95,6 +97,29 @@ export class GameAudio {
       const note = TUNE[(step / 2) % TUNE.length];
       if (step % 8 !== 6) this.tone(hz(note + 12), t, 0.22, "sine", 0.25);
     }
+  }
+
+  private engineOsc: OscillatorNode | null = null;
+  private engineGain: GainNode | null = null;
+
+  /** Engine hum for the vehicle being driven. `level` is 0 (idle) to 1 (flat out); null switches it off. */
+  engine(level: number | null) {
+    if (!this.ctx || !this.master) return;
+    if (!this.engineOsc) {
+      const o = this.ctx.createOscillator(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+      o.type = "sawtooth";
+      f.type = "lowpass";
+      f.frequency.value = 420;
+      g.gain.value = 0;
+      o.connect(f).connect(g).connect(this.master);
+      o.start();
+      this.engineOsc = o;
+      this.engineGain = g;
+    }
+    const t = this.ctx.currentTime;
+    if (level === null || !this.on) { this.engineGain!.gain.setTargetAtTime(0, t, 0.1); return; }
+    this.engineOsc.frequency.setTargetAtTime(48 + level * 80, t, 0.08);
+    this.engineGain!.gain.setTargetAtTime(0.1 + level * 0.12, t, 0.08);
   }
 
   /** A soft footfall. */

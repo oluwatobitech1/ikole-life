@@ -7,13 +7,13 @@ const KEYBOARD = [
   "Walk: hold W A S D or the arrow keys.",
   "Look around: drag with the mouse, or press Q and E.",
   "Run: hold Shift while you walk.",
-  "That's it. R puts the camera behind you, and Esc opens the menu.",
+  "That's it. Stand next to a car or bike and press F to drive it. R puts the camera behind you, and Esc opens the menu.",
 ];
 const TOUCH = [
   "Walk: drag the round pad.",
   "Look around: drag anywhere else on the screen.",
   "Run: push the pad all the way to its edge.",
-  "That's it. Tap Menu any time for controls and settings.",
+  "That's it. Walk up to a car or bike and tap Get in to drive it. Tap Menu any time for settings.",
 ];
 
 /** A short first-visit guide that moves on as the person tries each action, and can be skipped. */
