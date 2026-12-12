@@ -4,7 +4,7 @@ import { Component, useCallback, useEffect, useRef, useState, type ReactNode } f
 import { createPortal } from "react-dom";
 import { Canvas } from "@react-three/fiber";
 import { PerformanceMonitor } from "@react-three/drei";
-import { formatNaira, newFleet, SPAWN, type Build, type Look } from "@ikole/shared";
+import { findRoute, formatNaira, newFleet, newTraffic, progressAlong, SPAWN, type Build, type Landmark, type Look, type Route } from "@ikole/shared";
 import { Button } from "@/components/ui";
 import { Coach } from "./coach";
 import { loadControls, markTutorial, saveControls, tutorialSeen, type ControlSettings } from "./controls-settings";
@@ -18,6 +18,7 @@ import { Joystick } from "./joystick";
 import { loadKit, type Kit } from "./kit";
 import { Player, type Drive, type Position } from "./player";
 import { Vehicles } from "./vehicles";
+import { RouteLine, TrafficLights, TrafficSim } from "./roads-view";
 import { detectQuality, lower, saveChoice, SETTINGS, thisDevice, type Quality, type QualityChoice } from "./quality";
 import { QualitySelect } from "./quality-select";
 import { Scenery } from "./scenery";
@@ -58,6 +59,7 @@ export default function WorldApp({ avatar, build, name, initialChoice, onLeave }
   const [settings, setSettings] = useState<ControlSettings>(loadControls);
   const [coach, setCoach] = useState(() => !tutorialSeen());
   const [phone, setPhone] = useState(false);
+  const position = useRef<Position>({ ...SPAWN, facing: Math.PI });
   const { wallet, apply } = useWallet();
   const [sound, setSound] = useState(soundWanted);
   const audio = useRef<GameAudio | null>(null);
@@ -78,11 +80,32 @@ export default function WorldApp({ avatar, build, name, initialChoice, onLeave }
   const fleet = useRef(newFleet());
   const drive = useRef<Drive>({ id: null });
   const [vehiclePrompt, setVehiclePrompt] = useState<string | null>(null);
+  // Cars driven by the game, which follow the roads and stop at the lights.
+  const [traffic] = useState(() => ({ current: newTraffic(10) }));
+  // Guidance: where the player is headed, the road route to it, and how far is left.
+  const [dest, setDest] = useState<Landmark | null>(null);
+  const [route, setRoute] = useState<Route | null>(null);
+  const [left, setLeft] = useState(0);
+  const [navNote, setNavNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!dest) { setRoute(null); return; }
+    const tick = () => {
+      const p = position.current;
+      if (Math.hypot(p.x - dest.x, p.z - dest.z) < 12) { setNavNote(`You have arrived at ${dest.name}.`); setDest(null); return; }
+      const r = findRoute(p, dest);
+      if (!r) { setNavNote(`There is no road route to ${dest.name} yet.`); setDest(null); return; }
+      setRoute(r);
+      setLeft(Math.round(progressAlong(r.points, p.x, p.z).remaining));
+    };
+    tick();
+    const id = setInterval(tick, 1500);
+    return () => clearInterval(id);
+  }, [dest]);
+  useEffect(() => { if (!navNote) return; const t = setTimeout(() => setNavNote(null), 7000); return () => clearTimeout(t); }, [navNote]);
   const [auto, setAuto] = useState<Quality>(() => detectQuality(thisDevice()));
   const [touch] = useState(() => matchMedia("(any-pointer: coarse)").matches);
   const [antialias] = useState(() => (choice === "auto" ? auto : choice) !== "low");
   const [overlay] = useState(() => Object.assign(document.createElement("div"), { id: "world-root" }));
-  const position = useRef<Position>({ ...SPAWN, facing: Math.PI });
   const quality = choice === "auto" ? auto : choice;
 
   const closeMenu = useCallback(() => {
@@ -153,6 +176,10 @@ export default function WorldApp({ avatar, build, name, initialChoice, onLeave }
               {choice === "auto" && <PerformanceMonitor onDecline={decline} />}
               <Scenery kit={load.kit} quality={quality} position={position} />
               <Vehicles fleet={fleet} />
+              <Vehicles fleet={traffic} />
+              <TrafficSim traffic={traffic} />
+              <TrafficLights />
+              <RouteLine points={route?.points ?? null} />
               <Player avatar={avatar} build={build} input={input} position={position} fleet={fleet} drive={drive} onStep={onStep} onPrompt={setVehiclePrompt} onEngine={onEngine} />
             </Canvas>
           </SceneBoundary>
@@ -171,6 +198,14 @@ export default function WorldApp({ avatar, build, name, initialChoice, onLeave }
           <Button onClick={toggleMenu} aria-expanded={menu}>Menu</Button>
         </div>
       </div>
+      {(dest || navNote) && ready && !menu && !phone && (
+        <div className="pointer-events-none absolute inset-x-0 top-[calc(5.75rem+env(safe-area-inset-top))] flex justify-center px-4">
+          <div className="pointer-events-auto flex items-center gap-3 rounded-panel bg-ink px-4 py-2 text-sm font-semibold text-white shadow-lg" role="status">
+            <span>{dest ? `To ${dest.name} · ${left} m` : navNote}</span>
+            {dest && <button type="button" onClick={() => setDest(null)} className="min-h-11 rounded-control border border-white/40 px-3">Stop</button>}
+          </div>
+        </div>
+      )}
       {vehiclePrompt && ready && !menu && !phone && (
         <div className="pointer-events-none absolute inset-x-0 bottom-28 flex justify-center px-4 min-[640px]:bottom-10">
           <div className="pointer-events-auto rounded-control bg-surface shadow-lg">
@@ -203,7 +238,7 @@ export default function WorldApp({ avatar, build, name, initialChoice, onLeave }
       )}
       {phone && ready && !menu && (
         <Phone title="Phone" onClose={() => setPhone(false)}>
-          <PhoneApps wallet={wallet} apply={apply} />
+          <PhoneApps wallet={wallet} apply={apply} nav={{ position, dest, route, onGo: (d) => { setNavNote(null); setDest(d); setPhone(false); }, onStop: () => setDest(null) }} />
         </Phone>
       )}
       {menu && ready && (

@@ -1,25 +1,27 @@
 "use client";
-import { useId, useState } from "react";
-import { CONTACTS, FOODS, buyFood, eatFood, formatNaira, parseAmount, sendMoney, type Result, type Wallet } from "@ikole/shared";
+import { useEffect, useId, useState, type RefObject } from "react";
+import { BOUNDS, CONTACTS, DESTINATIONS, FOODS, ROADS, buyFood, eatFood, formatNaira, parseAmount, sendMoney, type Landmark, type Result, type Route, type Wallet } from "@ikole/shared";
 import { DirectoryBrowser } from "@/components/directory-browser";
 import { Button } from "@/components/ui";
+import type { Position } from "./player";
 
-type Tab = "wallet" | "kitchen" | "bag" | "directory";
-const TABS: { id: Tab; label: string }[] = [{ id: "wallet", label: "Wallet" }, { id: "kitchen", label: "Kitchen" }, { id: "bag", label: "Bag" }, { id: "directory", label: "Streets" }];
-type Props = { wallet: Wallet; apply: (change: (w: Wallet) => Result) => Result };
+type Tab = "wallet" | "kitchen" | "bag" | "map" | "directory";
+const TABS: { id: Tab; label: string }[] = [{ id: "wallet", label: "Wallet" }, { id: "kitchen", label: "Kitchen" }, { id: "bag", label: "Bag" }, { id: "map", label: "Map" }, { id: "directory", label: "Streets" }];
+export type Nav = { position: RefObject<Position>; dest: Landmark | null; route: Route | null; onGo: (d: Landmark) => void; onStop: () => void };
+type Props = { wallet: Wallet; apply: (change: (w: Wallet) => Result) => Result; nav: Nav };
 
 /** What is inside the phone: money, the kitchen, the bag and the street directory. */
-export function PhoneApps({ wallet, apply }: Props) {
+export function PhoneApps({ wallet, apply, nav }: Props) {
   const [tab, setTab] = useState<Tab>("wallet");
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const run = (change: (w: Wallet) => Result) => { const r = apply(change); setNote({ ok: r.ok, text: r.ok ? r.message : r.error }); return r.ok; };
   const bagCount = Object.values(wallet.bag).reduce((a, b) => a + b, 0);
   return (
     <div>
-      <div role="group" aria-label="Phone apps" className="mb-4 grid grid-cols-4 gap-1">
+      <div role="group" aria-label="Phone apps" className="mb-4 grid grid-cols-5 gap-1">
         {TABS.map((t) => (
           <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => { setTab(t.id); setNote(null); }}
-            className={`min-h-11 rounded-control px-1 text-sm font-semibold ${tab === t.id ? "bg-indigo text-white" : "bg-surface hover:bg-indigo-soft"}`}>
+            className={`min-h-11 rounded-control px-0.5 text-xs font-semibold ${tab === t.id ? "bg-indigo text-white" : "bg-surface hover:bg-indigo-soft"}`}>
             {t.label}{t.id === "bag" && bagCount > 0 ? ` (${bagCount})` : ""}
           </button>
         ))}
@@ -28,6 +30,7 @@ export function PhoneApps({ wallet, apply }: Props) {
       {tab === "wallet" && <WalletTab wallet={wallet} run={run} />}
       {tab === "kitchen" && <KitchenTab wallet={wallet} run={run} />}
       {tab === "bag" && <BagTab wallet={wallet} run={run} />}
+      {tab === "map" && <MapTab nav={nav} />}
       {tab === "directory" && <DirectoryBrowser />}
     </div>
   );
@@ -104,5 +107,37 @@ function BagTab({ wallet, run }: { wallet: Wallet; run: Run }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** A map of the roads with where you are, and a list of places to be guided to. */
+function MapTab({ nav }: { nav: Nav }) {
+  const id = useId();
+  const [pick, setPick] = useState(DESTINATIONS[0]?.name ?? "");
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 500); return () => clearInterval(t); }, []);
+  const me = nav.position.current;
+  const w = BOUNDS.maxX - BOUNDS.minX, h = BOUNDS.maxZ - BOUNDS.minZ;
+  const chosen = DESTINATIONS.find((d) => d.name === pick);
+  return (
+    <>
+      <svg viewBox={`${BOUNDS.minX} ${BOUNDS.minZ} ${w} ${h}`} role="img" aria-label="Map of the roads, with your position" className="w-full rounded-panel border border-line bg-[#e9efe2]">
+        {ROADS.map((r, i) => <polyline key={i} points={r.points.map((p) => p.join(",")).join(" ")} fill="none" stroke={r.width >= 6 ? "#8b8f94" : "#b9bcc0"} strokeWidth={r.width * 1.8} strokeLinecap="round" strokeLinejoin="round" />)}
+        {nav.route && <polyline points={nav.route.points.map((p) => p.join(",")).join(" ")} fill="none" stroke="#ffb703" strokeWidth={9} strokeLinecap="round" strokeLinejoin="round" />}
+        {DESTINATIONS.filter((d) => d.major).map((d) => <circle key={d.name} cx={d.x} cy={d.z} r={7} fill="#26347a" />)}
+        {nav.dest && <circle cx={nav.dest.x} cy={nav.dest.z} r={13} fill="none" stroke="#d62828" strokeWidth={5} />}
+        <circle cx={me.x} cy={me.z} r={11} fill="#e8761f" stroke="#fff" strokeWidth={4} />
+      </svg>
+      <p className="mt-2 text-xs text-muted">Orange dot: you. Blue dots: main places. Gold line: your route.</p>
+      <label htmlFor={`${id}-dest`} className="mt-4 block text-sm font-semibold">Where do you want to go?</label>
+      <select id={`${id}-dest`} value={pick} onChange={(e) => setPick(e.target.value)} className="min-h-11 w-full rounded-control border border-muted/50 bg-surface px-3">
+        {DESTINATIONS.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}
+      </select>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button onClick={() => chosen && nav.onGo(chosen)}>Guide me there</Button>
+        {nav.dest && <Button variant="secondary" onClick={nav.onStop}>Stop guiding</Button>}
+      </div>
+      <p className="mt-3 text-xs text-muted">Follow the gold line on the ground. It updates if you take a different way. Positions of places are still estimates.</p>
+    </>
   );
 }
