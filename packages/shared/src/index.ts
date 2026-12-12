@@ -1,9 +1,7 @@
 import { z } from "zod";
 export * from "./model";
 export * from "./world";
-export * from "./vehicle";
-export * from "./interiors";
-export * from "./npcs";
+export * from "./vehicles";
 
 export const MIN_AGE = 18;
 /** Which draft of the guidelines and privacy notice was accepted. Must match firestore.rules. */
@@ -126,3 +124,6 @@ export function safeNextPath(next: string | null | undefined, fallback = "/dashb
   if (!next || !next.startsWith("/") || next.startsWith("//") || /[\\\u0000-\u001f]/.test(next)) return fallback;
   return next;
 }
+export * from "./directory";
+export * from "./characters";
+export * from "./economy";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOUNDS, COLLIDERS, KINDS, LANDMARKS, NEIGHBOURHOODS, PLACEMENTS, PLAYER_RADIUS, ROADS, SPAWN, collidersNear, step, whereAmI, type Collider } from "./world";
+import { BOUNDS, COLLIDERS, KINDS, LANDMARKS, PLACEMENTS, PLAYER_RADIUS, ROADS, SPAWN, collidersNear, step, type Collider } from "./world";
 
 /** How far a player at p is inside a collider (positive means overlapping). */
 function overlap(p: { x: number; z: number }, c: Collider) {
@@ -107,29 +107,5 @@ describe("the town", () => {
   it("has every place from the map, named", () => {
     const names = LANDMARKS.map((l) => l.name);
     for (const wanted of ["Stadium", "Medical Centre", "Local Government Secretariat", "FFC Eatery", "Odo Ara"]) expect(names).toContain(wanted);
-  });
-});
-
-describe("street and neighbourhood names", () => {
-  it("names every neighbourhood from the directory", () => {
-    for (const n of ["Omodowa", "Usin", "Ilotin", "Oke Iru", "Ikoyi Ikoro", "Idemo"]) expect(NEIGHBOURHOODS.map((x) => x.name)).toContain(n);
-    expect(LANDMARKS.filter((l) => l.kind === "area").map((l) => l.name)).toContain("Idemo");
-  });
-  it("gives streets names from the directory, and never the same name to two streets", () => {
-    const listed = new Set(NEIGHBOURHOODS.flatMap((n) => n.streets));
-    const named = ROADS.filter((r) => r.width < 6 && r.name !== "Street");
-    expect(named.length).toBeGreaterThan(20);
-    for (const r of named) expect(listed.has(r.name)).toBe(true);
-    expect(new Set(named.map((r) => r.name)).size).toBe(named.length);
-  });
-  it("puts a tag at both ends of each named street", () => {
-    const named = ROADS.filter((r) => r.width < 6 && r.name !== "Street");
-    expect(LANDMARKS.filter((l) => l.kind === "street")).toHaveLength(named.length * 2);
-  });
-  it("says where the player is", () => {
-    expect(whereAmI(SPAWN.x, SPAWN.z)).toEqual({ area: "Omodowa", street: "Main road" });
-    expect(whereAmI(34, -272).area).toBe("Odo Ara");
-    const street = ROADS.find((r) => r.width < 6 && r.name !== "Street")!;
-    expect(whereAmI(street.points[1][0], street.points[1][1]).street).toBe(street.name);
   });
 });
