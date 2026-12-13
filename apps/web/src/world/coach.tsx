@@ -5,15 +5,15 @@ import type { Input } from "./input";
 
 const KEYBOARD = [
   "Walk: hold W A S D or the arrow keys.",
-  "Look around: drag with the mouse, or press Q and E.",
-  "Run: hold Shift while you walk.",
-  "That's it. Stand next to a car or bike and press F to drive it. R puts the camera behind you, and Esc opens the menu.",
+  "Look around: click the view, then move the mouse (or drag).",
+  "Run: hold Shift while you walk. Space jumps.",
+  "That's it. Walk up to a vehicle and press E to drive. C switches camera, N searches streets, M opens the map, Esc pauses.",
 ];
 const TOUCH = [
   "Walk: drag the round pad.",
   "Look around: drag anywhere else on the screen.",
-  "Run: push the pad all the way to its edge.",
-  "That's it. Walk up to a car or bike and tap Get in to drive it. Tap Menu any time for settings.",
+  "Run: hold RUN, or push the pad to its edge. JUMP jumps.",
+  "That's it. Walk up to a vehicle and tap the button to get in, then use GAS and BRAKE. The magnifier searches streets.",
 ];
 
 /** A short first-visit guide that moves on as the person tries each action, and can be skipped. */

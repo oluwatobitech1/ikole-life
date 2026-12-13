@@ -7,7 +7,7 @@ describe("control settings", () => {
       expect(parseControls(raw)).toEqual(DEFAULT_CONTROLS);
   });
   it("keeps valid values and clamps sensitivity", () => {
-    expect(parseControls({ sensitivity: 1.5, invertY: true, steadyCamera: false, padSide: "right" })).toEqual({ sensitivity: 1.5, invertY: true, steadyCamera: false, padSide: "right" });
+    expect(parseControls({ sensitivity: 1.5, invertY: true, steadyCamera: false, padSide: "right" })).toEqual({ sensitivity: 1.5, invertY: true, steadyCamera: false, padSide: "right", mouseLock: true });
     expect(parseControls({ sensitivity: 99 }).sensitivity).toBe(2);
     expect(parseControls({ sensitivity: -3 }).sensitivity).toBe(0.4);
     expect(parseControls({ sensitivity: NaN }).sensitivity).toBe(1);

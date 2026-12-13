@@ -1,7 +1,7 @@
 // Per-device control preferences and the small bits of maths behind smooth camera and animation.
 // No 3D imports, so it is cheap to test and to load.
-export type ControlSettings = { sensitivity: number; invertY: boolean; steadyCamera: boolean; padSide: "left" | "right" };
-export const DEFAULT_CONTROLS: ControlSettings = { sensitivity: 1, invertY: false, steadyCamera: true, padSide: "left" };
+export type ControlSettings = { sensitivity: number; invertY: boolean; steadyCamera: boolean; padSide: "left" | "right"; mouseLock: boolean };
+export const DEFAULT_CONTROLS: ControlSettings = { sensitivity: 1, invertY: false, steadyCamera: true, padSide: "left", mouseLock: true };
 export const SENSITIVITY = { min: 0.4, max: 2, step: 0.1 } as const;
 
 const KEY = "ikole:controls";
@@ -16,6 +16,7 @@ export function parseControls(raw: unknown): ControlSettings {
     invertY: o.invertY === true,
     steadyCamera: o.steadyCamera !== false,
     padSide: o.padSide === "right" ? "right" : "left",
+    mouseLock: o.mouseLock !== false,
   };
 }
 export function loadControls(): ControlSettings {

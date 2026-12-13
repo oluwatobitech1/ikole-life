@@ -1,12 +1,11 @@
 "use client";
 import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
-import { useFrame } from "@react-three/fiber";
-import { Sky } from "@react-three/drei";
-import { CanvasTexture, Color, DirectionalLight, type Group, InstancedMesh, Matrix4, MeshLambertMaterial, SRGBColorSpace } from "three";
-import { LANDMARKS, PATCHES, PLACEMENTS, ROADS, type Kind, type Landmark, type Placement } from "@ikole/shared";
+import { CanvasTexture, Color, InstancedMesh, Matrix4, MeshLambertMaterial, SRGBColorSpace } from "three";
+import { LANDMARKS, PATCHES, PLACEMENTS, type Kind, type Landmark, type Placement } from "@ikole/shared";
+import { Atmosphere, Clouds, Rain, StreetLamps } from "./atmosphere";
+import { Roads, StreetSigns } from "./streetscape";
 import type { Kit, Model } from "./kit";
 import type { Position } from "./player";
-import { roadGeometry } from "./roads";
 import { SETTINGS, type Quality } from "./quality";
 
 /** All copies of one model in a single draw call. */
@@ -83,10 +82,11 @@ function SignText() {
     g.fillStyle = "#26347a";
     g.textAlign = "center";
     g.font = "bold 50px sans-serif";
-    g.fillText("WELCOME TO IKOLE", 256, 70);
-    g.font = "30px sans-serif";
-    g.fillText("Prototype layout from a map.", 256, 122);
-    g.fillText("Placeholder buildings.", 256, 164);
+    g.font = "bold 44px sans-serif";
+    g.fillText("WELCOME TO IKOLE-EKITI", 256, 66);
+    g.font = "26px sans-serif";
+    g.fillText("Ikole 3D: a game map, not a survey.", 256, 118);
+    g.fillText("Placeholder buildings and street positions.", 256, 160);
     const t = new CanvasTexture(canvas);
     t.colorSpace = SRGBColorSpace;
     return t;
@@ -102,10 +102,7 @@ function SignText() {
 }
 
 const flat = [-Math.PI / 2, 0, 0] as const;
-function Ground({ shadows }: { shadows: boolean }) {
-  const main = useMemo(() => roadGeometry(ROADS.filter((r) => r.width >= 6)), []);
-  const streets = useMemo(() => roadGeometry(ROADS.filter((r) => r.width < 6)), []);
-  useEffect(() => () => { main.dispose(); streets.dispose(); }, [main, streets]);
+function Ground({ shadows, low }: { shadows: boolean; low: boolean }) {
   return (
     <>
       <mesh rotation={flat} receiveShadow={shadows}>
@@ -119,39 +116,7 @@ function Ground({ shadows }: { shadows: boolean }) {
           <meshLambertMaterial color={p.colour} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} />
         </mesh>
       ))}
-      <mesh geometry={streets} position={[0, 0.04, 0]} receiveShadow={shadows}>
-        <meshLambertMaterial color="#b9774f" polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} />
-      </mesh>
-      <mesh geometry={main} position={[0, 0.06, 0]} receiveShadow={shadows}>
-        <meshLambertMaterial color="#4f5358" polygonOffset polygonOffsetFactor={-3} polygonOffsetUnits={-3} />
-      </mesh>
-    </>
-  );
-}
-
-/** The sun and the sky travel with the player, so shadows stay sharp and the sky never ends, wherever in town they are. */
-function Sun({ position, shadowMap, sky }: { position: RefObject<Position>; shadowMap: number; sky: boolean }) {
-  const light = useRef<DirectionalLight>(null);
-  const skyGroup = useRef<Group>(null);
-  const shadows = shadowMap > 0;
-  useFrame(() => {
-    const { x, z } = position.current;
-    const l = light.current;
-    if (l) {
-      l.position.set(x + 18, 28, z + 12);
-      l.target.position.set(x, 0, z);
-      l.target.updateMatrixWorld();
-    }
-    skyGroup.current?.position.set(x, 0, z);
-  });
-  return (
-    <>
-      {sky && <group ref={skyGroup}><Sky distance={400} sunPosition={[40, 55, 25]} turbidity={5} rayleigh={1.2} /></group>}
-      <directionalLight
-        ref={light} key={shadowMap} intensity={1.8} color="#fff1d6" castShadow={shadows}
-        shadow-mapSize={[shadowMap || 1, shadowMap || 1]} shadow-bias={-0.0005} shadow-normalBias={0.03}
-        shadow-camera-left={-30} shadow-camera-right={30} shadow-camera-top={30} shadow-camera-bottom={-30} shadow-camera-near={1} shadow-camera-far={80}
-      />
+      <Roads shadows={shadows} low={low} />
     </>
   );
 }
@@ -167,16 +132,18 @@ export function Scenery({ kit, quality, position }: { kit: Kit; quality: Quality
     return [...out];
   }, [detail]);
   const shadows = shadowMap > 0;
+  const low = quality === "low";
   return (
     <>
-      <color attach="background" args={["#bcd8ee"]} />
-      <fog attach="fog" args={["#bcd8ee", 60, 200]} />
-      <hemisphereLight args={["#dcecff", "#7a6248", 1.5]} />
-      <Sun position={position} shadowMap={shadowMap} sky={sky} />
-      <Ground shadows={shadows} />
+      <Atmosphere position={position} shadowMap={shadowMap} sky={sky} detail={detail} />
+      {!low && <Clouds position={position} count={quality === "high" ? 26 : 16} />}
+      <Rain count={low ? 450 : quality === "high" ? 1800 : 1100} />
+      <StreetLamps position={position} lights={low ? 0 : quality === "high" ? 6 : 4} />
+      <Ground shadows={shadows} low={low} />
       {groups.map(([kind, places]) => kit[kind] && (
-        <Instances key={`${kind}-${places.length}`} model={kit[kind]} places={places} low={quality === "low"} shadows={shadows && kind !== "grass" && kind !== "fence"} />
+        <Instances key={`${kind}-${places.length}`} model={kit[kind]} places={places} low={low} shadows={shadows && kind !== "grass" && kind !== "fence"} />
       ))}
+      <StreetSigns position={position} />
       <SignText />
       <Labels />
     </>

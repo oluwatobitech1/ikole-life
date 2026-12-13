@@ -46,8 +46,8 @@ export function Entrance({ avatar, build, name, auto, onChangeCharacter }: { ava
   if (auto && supported) {
     return (
       <div className="mx-auto max-w-md space-y-4 px-4 py-20 text-center">
-        <h1>Ikole Life</h1>
-        {state === "loading" && <p role="status" className="text-muted">Loading the town…</p>}
+        <h1>Ikole 3D</h1>
+        {state === "loading" && <p role="status" className="text-muted">Loading Ikole-Ekiti…</p>}
         <StatusMessage status={state === "failed" ? { kind: "error", message: "The world didn't download. Check your connection, then try again." } : null} />
         {!world && state !== "loading" && (
           <div className="flex flex-wrap justify-center gap-3">

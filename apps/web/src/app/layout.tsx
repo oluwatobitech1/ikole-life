@@ -8,8 +8,8 @@ import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 
 export const metadata: Metadata = {
-  title: { default: "Ikole Life", template: "%s | Ikole Life" },
-  description: "A browser-based virtual world inspired by Ikole-Ekiti. In development.",
+  title: { default: "Ikole 3D – Explore Ikole-Ekiti", template: "%s | Ikole 3D" },
+  description: "Walk, drive and discover the streets of Ikole-Ekiti in an open 3D world in your browser. A game map in development: placeholder buildings and provisional street positions.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

@@ -9,9 +9,12 @@ import type { MeshStandardMaterial } from "three";
 const COLOURS: Record<Light, string> = { red: "#ff3b30", yellow: "#ffcc00", green: "#2ecc71" };
 const OFF = "#2a2a2a";
 
-/** Moves the computer-driven cars every frame. The clock is shared, so every player sees the same lights. */
-export function TrafficSim({ traffic }: { traffic: RefObject<TrafficCar[]> }) {
-  useFrame((_, delta) => stepTraffic(traffic.current, delta, Date.now() / 1000));
+/**
+ * Moves the computer-driven vehicles every frame. The clock is shared, so every player sees the same lights.
+ * `others` lists what else is on the road (the player, the player's vehicle, people), so traffic stops for it.
+ */
+export function TrafficSim({ traffic, others }: { traffic: RefObject<TrafficCar[]>; others: () => { x: number; z: number; r?: number }[] }) {
+  useFrame((_, delta) => stepTraffic(traffic.current, delta, Date.now() / 1000, others()));
   return null;
 }
 
@@ -62,7 +65,7 @@ export function TrafficLights() {
 
 /** The route being followed, drawn on the ground so it can be seen from the player's camera. */
 export function RouteLine({ points }: { points: Pt[] | null }) {
-  const pts = useMemo(() => (points && points.length > 1 ? points.map(([x, z]) => [x, 0.35, z] as [number, number, number]) : null), [points]);
+  const pts = useMemo(() => (points && points.length > 1 ? points.map(([x, z]) => [x, 0.25, z] as [number, number, number]) : null), [points]);
   if (!pts) return null;
-  return <Line points={pts} color="#ffb703" lineWidth={5} depthTest={false} renderOrder={5} />;
+  return <Line points={pts} color="#ffb703" lineWidth={6} transparent opacity={0.85} renderOrder={5} />;
 }

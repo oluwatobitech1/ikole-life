@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { CapsuleGeometry, CylinderGeometry, BoxGeometry, SphereGeometry, MeshLambertMaterial, type Group } from "three";
-import { NPCS, npcPosition, type Npc, type Person as RoomPerson } from "@ikole/shared";
+import { NPCS, npcPosition, type Npc } from "@ikole/shared";
 import { applyWalk } from "./animate";
 import { damp, IDLE, pose, turnBetween, type Blend } from "./controls-settings";
 import type { Rig } from "./figure";
@@ -56,49 +56,59 @@ function SimpleFigure({ look, rig }: { look: Look; rig: RefObject<Rig> }) {
   );
 }
 
-/** A person walking along their street or standing about. Their place comes from the clock, so it is the same for everyone. */
-function Townsperson({ npc }: { npc: Npc }) {
+export type Mover = { x: number; z: number; heading: number; speed: number };
+
+/**
+ * A person walking along their street or standing about. Their place comes from the clock, so it is the same for everyone.
+ * When a vehicle comes towards them they stop and wait for it, and carry on afterwards.
+ */
+function Townsperson({ npc, movers, spots }: { npc: Npc; movers: RefObject<Mover[]>; spots: Map<number, { x: number; z: number }> }) {
   const outer = useRef<Group>(null);
   const rig = useRef<Rig>(newRig());
-  const state = useRef({ stride: 0, blend: IDLE as Blend, facing: NaN, x: NaN, z: NaN, clock: npc.id * 3.7 });
+  const state = useRef({ stride: 0, blend: IDLE as Blend, facing: NaN, x: NaN, z: NaN, clock: npc.id * 3.7, waited: 0, waiting: false });
+  useEffect(() => () => { spots.delete(npc.id); }, [npc.id, spots]);
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.1);
     const s = state.current;
     s.clock += dt;
-    const p = npcPosition(npc, performance.now() / 1000);
+    // Is a vehicle bearing down on them? Close and coming this way, or simply very close.
+    s.waiting = !Number.isNaN(s.x) && npc.speed > 0 && movers.current.some((m) => {
+      const dx = s.x - m.x, dz = s.z - m.z, d = Math.hypot(dx, dz);
+      if (d < 3.2 && Math.abs(m.speed) > 0.5) return true;
+      return d < 11 && Math.abs(m.speed) > 1 && (Math.sin(m.heading) * dx + Math.cos(m.heading) * dz) * Math.sign(m.speed) > d * 0.6;
+    });
+    if (s.waiting) s.waited += dt;
+    const p = npcPosition(npc, performance.now() / 1000 - s.waited);
     const moved = Number.isNaN(s.x) ? 0 : Math.hypot(p.x - s.x, p.z - s.z);
     s.x = p.x; s.z = p.z;
     s.facing = Number.isNaN(s.facing) ? p.facing : s.facing + turnBetween(s.facing, p.facing) * Math.min(1, dt * 6);
     s.stride += moved * 3.2;
-    s.blend = { move: damp(s.blend.move, p.walking ? 1 : 0, 8, dt), run: 0 };
+    s.blend = { move: damp(s.blend.move, p.walking && !s.waiting ? 1 : 0, 8, dt), run: 0 };
     applyWalk(rig.current, pose(s.blend, s.stride, s.clock));
+    spots.set(npc.id, { x: p.x, z: p.z });
     if (outer.current) { outer.current.position.set(p.x, 0, p.z); outer.current.rotation.y = s.facing; }
   });
   return <group ref={outer}><SimpleFigure look={npc} rig={rig} /></group>;
 }
 
-/** The townspeople close to the player. Only these are drawn, so a big town stays light. */
-export function People({ position, crowd }: { position: RefObject<Position>; crowd: number }) {
+/**
+ * The townspeople close to the player. Only these are drawn, so a big town stays light.
+ * `crowd` receives where each drawn person is, so vehicles can treat them as solid; `movers` are the vehicles to watch for.
+ */
+export function People({ position, limit, crowd, movers }: { position: RefObject<Position>; limit: number; crowd: RefObject<{ x: number; z: number }[]>; movers: RefObject<Mover[]> }) {
+  const spots = useMemo(() => new Map<number, { x: number; z: number }>(), []);
+  useFrame(() => { crowd.current = [...spots.values()]; });
   const [near, setNear] = useState<number[]>([]);
   useEffect(() => {
     const look = () => {
       const t = performance.now() / 1000, { x, z } = position.current;
       const ids = NPCS.map((n) => { const p = npcPosition(n, t); return { id: n.id, d: Math.hypot(p.x - x, p.z - z) }; })
-        .filter((n) => n.d < 85).sort((a, b) => a.d - b.d).slice(0, crowd).map((n) => n.id).sort((a, b) => a - b);
+        .filter((n) => n.d < 85).sort((a, b) => a.d - b.d).slice(0, limit).map((n) => n.id).sort((a, b) => a - b);
       setNear((old) => (old.join() === ids.join() ? old : ids));
     };
     look();
     const id = setInterval(look, 500);
     return () => clearInterval(id);
-  }, [position, crowd]);
-  return <>{near.map((id) => <Townsperson key={id} npc={NPCS[id]} />)}</>;
-}
-
-/** Someone standing still indoors, such as the person behind a shop counter. */
-export function RoomPerson({ person, origin }: { person: RoomPerson; origin: { x: number; z: number } }) {
-  const rig = useRef<Rig>(newRig());
-  const outer = useRef<Group>(null);
-  const look = useMemo<Look>(() => ({ skin: person.skin, hair: "short", hairColor: person.hair, outfit: person.outfit, outfitStyle: "tee", accessory: "none" }), [person]);
-  useFrame(({ clock }) => { applyWalk(rig.current, pose(IDLE, 0, clock.elapsedTime)); });
-  return <group ref={outer} position={[origin.x + person.x, 0, origin.z + person.z]} rotation={[0, person.facing, 0]}><SimpleFigure look={look} rig={rig} /></group>;
+  }, [position, limit]);
+  return <>{near.map((id) => <Townsperson key={id} npc={NPCS[id]} movers={movers} spots={spots} />)}</>;
 }

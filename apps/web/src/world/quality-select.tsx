@@ -20,8 +20,8 @@ export function QualitySelect({ value, onChange }: { value: QualityChoice; onCha
 export function Controls() {
   return (
     <dl className="space-y-1">
-      <div><dt className="inline font-semibold">Computer: </dt><dd className="inline">W A S D or arrow keys to walk, Shift to run, drag the mouse (or press Q and E) to turn the camera, R to put it behind you, scroll to zoom, Esc for the menu.</dd></div>
-      <div><dt className="inline font-semibold">Phone or tablet: </dt><dd className="inline">the round pad to walk (push to the edge to run), drag elsewhere to look around.</dd></div>
+      <div><dt className="inline font-semibold">Computer: </dt><dd className="inline">W A S D or arrow keys to walk or drive, Shift to run, Space to jump (handbrake when driving), E to get in or out of a vehicle, H for the horn, C to switch camera, mouse to look, M for the map, N to search streets, Esc to pause.</dd></div>
+      <div><dt className="inline font-semibold">Phone or tablet: </dt><dd className="inline">the round pad to walk or steer, drag elsewhere to look around, and the on-screen buttons to run, jump, accelerate, brake and sound the horn.</dd></div>
     </dl>
   );
 }
