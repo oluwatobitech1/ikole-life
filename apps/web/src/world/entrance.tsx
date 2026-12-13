@@ -40,7 +40,7 @@ export function Entrance({ avatar, build, name, auto, onChangeCharacter }: { ava
   const started = useRef(false);
   useEffect(() => {
     if (auto && supported && !started.current) { started.current = true; void enter(); }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once on arrival
+    // Runs once on arrival.
   }, [auto, supported]);
 
   if (auto && supported) {

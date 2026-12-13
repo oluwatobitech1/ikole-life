@@ -1,7 +1,8 @@
 "use client";
 // The minimap (turns with the camera) and the full town map (north up). Both draw from one picture of the town made once.
 import { useEffect, useRef, type RefObject } from "react";
-import { BOUNDS, LANDMARKS, NEIGHBOURHOOD_AREAS, PATCHES, PLACEMENTS, ROADS, type Pt, type TrafficCar } from "@ikole/shared";
+import { BOUNDS, LANDMARKS, NEIGHBOURHOOD_AREAS, PATCHES, PLACEMENTS, ROADS, TOKENS, type Pt, type TrafficCar } from "@ikole/shared";
+import { env } from "./env";
 import type { Live } from "./live";
 import type { Position } from "./player";
 
@@ -71,8 +72,9 @@ function arrow(g: CanvasRenderingContext2D, x: number, z: number, heading: numbe
 }
 
 /** Round minimap in a corner. The view turns with the camera, so "up" is always where you are looking. */
-export function Minimap({ position, live, traffic, marks, size, onOpen }: {
+export function Minimap({ position, live, traffic, marks, size, onOpen, zoom = 150, tokens }: {
   position: RefObject<Position>; live: RefObject<Live>; traffic: RefObject<TrafficCar[]>; marks: RefObject<MapMarks>; size: number; onOpen: () => void;
+  zoom?: number; tokens?: RefObject<Set<string>>;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -87,7 +89,7 @@ export function Minimap({ position, live, traffic, marks, size, onOpen }: {
       if (now - last < 50) return; // 20 frames a second is plenty for a map
       last = now;
       const p = position.current, L = live.current;
-      const metres = 150; // across the map
+      const metres = zoom; // across the map
       const scale = (size * dpr) / metres;
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.clearRect(0, 0, c.width, c.height);
@@ -95,25 +97,28 @@ export function Minimap({ position, live, traffic, marks, size, onOpen }: {
       g.beginPath(); g.arc(c.width / 2, c.height / 2, c.width / 2, 0, Math.PI * 2); g.clip();
       g.fillStyle = "#4d6a34"; g.fillRect(0, 0, c.width, c.height);
       g.translate(c.width / 2, c.height / 2);
-      g.rotate(L.view - Math.PI);
+      const turn = env.settings.rotateMap ? L.view - Math.PI : 0;
+      g.rotate(turn);
       g.scale(scale, scale);
       g.translate(-p.x, -p.z);
       g.drawImage(img, BOUNDS.minX, BOUNDS.minZ, W, H);
       g.fillStyle = "#2d6cdf";
       for (const t of traffic.current) if (Math.abs(t.x - p.x) < 100 && Math.abs(t.z - p.z) < 100) { g.beginPath(); g.arc(t.x, t.z, 1.6, 0, Math.PI * 2); g.fill(); }
       drawMarks(g, marks.current, scale);
+      // Tokens not yet collected, within reach: about 4 pixels across whatever the zoom.
+      if (tokens) { g.fillStyle = "#ffcf3a"; g.strokeStyle = "#7a5200"; g.lineWidth = dpr / scale; for (const t of TOKENS) if (!tokens.current.has(t.id) && Math.abs(t.x - p.x) < zoom && Math.abs(t.z - p.z) < zoom) { g.beginPath(); g.arc(t.x, t.z, (4 * dpr) / scale, 0, Math.PI * 2); g.fill(); g.stroke(); } }
       for (const l of LANDMARKS) if (l.major && Math.abs(l.x - p.x) < 120 && Math.abs(l.z - p.z) < 120) { g.fillStyle = "#26347a"; g.beginPath(); g.arc(l.x, l.z, 2.5, 0, Math.PI * 2); g.fill(); }
       arrow(g, p.x, p.z, p.facing, 4.2, L.vehicleId ? "#ffb703" : "#ffffff");
       g.restore();
       // North marker on the rim.
-      const n = L.view - Math.PI; // screen angle of world north (-z)
+      const n = turn; // screen angle of world north (-z)
       const nx = c.width / 2 + Math.sin(-n + Math.PI) * (c.width / 2 - 11 * dpr), ny = c.height / 2 + Math.cos(-n + Math.PI) * (c.height / 2 - 11 * dpr);
       g.fillStyle = "#e63946"; g.beginPath(); g.arc(nx, ny, 8 * dpr, 0, Math.PI * 2); g.fill();
       g.fillStyle = "#fff"; g.font = `bold ${10 * dpr}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("N", nx, ny + 0.5 * dpr);
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [position, live, traffic, marks, size]);
+  }, [position, live, traffic, marks, size, zoom, tokens]);
   return (
     <button type="button" onClick={onOpen} aria-label="Open the town map (M)" className="pointer-events-auto block rounded-full border-2 border-white/80 shadow-xl" style={{ width: size, height: size }}>
       <canvas ref={canvas} style={{ width: size, height: size, borderRadius: "50%", display: "block" }} />

@@ -9,9 +9,12 @@ const ICONS: Record<GameMode, string> = {
   discovery: "M10 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12Zm10 16-5.6-5.6",
   walk: "M13 4a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm-1 4-3 4 3 2-1 6m1-12 3 3 3 1m-6-1-2 9",
   navigate: "M12 2 20 21 12 16 4 21Z",
+  challenge: "M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4ZM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4",
+  multiplayer: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm8 0a3 3 0 1 0 0-6M3 20c0-3 3-5 6-5s6 2 6 5M17 15c2.5 0 4 2 4 5",
 };
 
-export function TitleScreen({ name, initial, onStart }: { name: string; initial: GameMode; onStart: (mode: GameMode) => void }) {
+export function TitleScreen({ name, initial, canContinue, onStart, onCharacter }: { name: string; initial: GameMode; canContinue: boolean; onStart: (mode: GameMode, resume: boolean) => void; onCharacter: () => void }) {
+  const [resume, setResume] = useState(canContinue);
   const [mode, setMode] = useState<GameMode>(initial);
   const id = useId();
   return (
@@ -22,7 +25,7 @@ export function TitleScreen({ name, initial, onStart }: { name: string; initial:
         <p className="mt-1 font-display text-lg text-white/85 sm:text-2xl">Explore Ikole-Ekiti, on foot or at the wheel. Playing as {name}.</p>
         <fieldset className="mt-6">
           <legend className="sr-only">Choose how to play</legend>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 sm:gap-3">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3 lg:grid-cols-7">
             {GAME_MODES.map((m) => (
               <label key={m.id} className={`group flex cursor-pointer flex-col gap-2 rounded-panel border p-3 transition ${mode === m.id ? "border-harvest bg-white/15 shadow-[0_0_0_1px_#d99a2b]" : "border-white/15 bg-white/5 hover:bg-white/10"}`}>
                 <input type="radio" name={`${id}-m`} className="sr-only" checked={mode === m.id} onChange={() => setMode(m.id)} />
@@ -34,7 +37,9 @@ export function TitleScreen({ name, initial, onStart }: { name: string; initial:
           </div>
         </fieldset>
         <div className="mt-5 flex flex-wrap items-center gap-4">
-          <button type="button" onClick={() => onStart(mode)} autoFocus className="min-h-12 rounded-control bg-harvest px-8 font-display text-lg font-bold text-ink shadow-lg hover:brightness-110">Start</button>
+          <button type="button" onClick={() => onStart(mode, resume)} autoFocus className="min-h-12 rounded-control bg-harvest px-8 font-display text-lg font-bold text-ink shadow-lg hover:brightness-110">Start</button>
+          <button type="button" onClick={onCharacter} className="min-h-12 rounded-control border border-white/40 px-5 font-semibold hover:bg-white/10">Character</button>
+          {canContinue && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-5 accent-[#d99a2b]" checked={resume} onChange={(e) => setResume(e.target.checked)} />Continue where I left off</label>}
           <p className="max-w-2xl text-xs leading-relaxed text-white/65">
             This is a game map, not a survey. Main roads were traced from an online map at about one fifth of real size. Buildings are placeholders.
             Street names come from a preliminary directory: most are placed at provisional positions, some are not placed yet, and none are verified.

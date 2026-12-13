@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable react-hooks/immutability -- the figure hands its limb groups to the player through a ref so animation never re-renders. */
 import { useMemo, type ReactNode, type RefObject } from "react";
-import { Color, type Group } from "three";
+import { CanvasTexture, Color, RepeatWrapping, SRGBColorSpace, type Group, type Texture } from "three";
 import type { Build, Look } from "@ikole/shared";
 
 /** Limb pivots the player animates. Index 0 is the left side of the screen, 1 the right. */
@@ -12,19 +12,50 @@ export type Rig = {
 };
 export const newRig = (): Rig => ({ legs: [], shins: [], feet: [], arms: [], forearms: [], hands: [], body: null, torso: null, head: null });
 
-const TROUSERS = "#2b3347";
-const SHOES = "#ebe8e1";
 const SOLES = "#2a2a2d";
 
 type V3 = [number, number, number];
 /** An ellipsoid: a smooth sphere stretched to the given half-sizes. */
-function Blob({ at, size, colour, rough = 0.8, shadow = true, rot }: { at: V3; size: V3; colour: string; rough?: number; shadow?: boolean; rot?: V3 }) {
+function Blob({ at, size, colour, rough = 0.8, shadow = true, rot, map }: { at: V3; size: V3; colour: string; rough?: number; shadow?: boolean; rot?: V3; map?: Texture | null }) {
   return (
     <mesh position={at} scale={size} rotation={rot} castShadow={shadow}>
       <sphereGeometry args={[1, 24, 16]} />
-      <meshStandardMaterial color={colour} roughness={rough} />
+      <meshStandardMaterial color={map ? "#ffffff" : colour} map={map ?? null} roughness={rough} />
     </mesh>
   );
+}
+
+/** Cloth patterns drawn in code: plain, stripes, or a bold geometric print in the spirit of Ankara wax prints (an original design). */
+const patterns = new Map<string, Texture>();
+function clothTexture(colour: string, pattern: "plain" | "ankara" | "stripes"): Texture | null {
+  if (pattern === "plain") return null;
+  const key = `${colour}|${pattern}`;
+  let t = patterns.get(key);
+  if (t) return t;
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d")!;
+  const base = new Color(colour), light = base.clone().lerp(new Color("#ffffff"), 0.55), dark = base.clone().multiplyScalar(0.45), gold = new Color("#e0a92a");
+  g.fillStyle = `#${base.getHexString()}`; g.fillRect(0, 0, 128, 128);
+  if (pattern === "stripes") {
+    g.fillStyle = `#${light.getHexString()}`;
+    for (let y = 0; y < 128; y += 32) g.fillRect(0, y, 128, 10);
+  } else {
+    // Circles inside diamonds, offset rows, in three colours.
+    for (let row = 0; row < 4; row++) for (let col = 0; col < 4; col++) {
+      const x = col * 32 + (row % 2) * 16 + 16, y = row * 32 + 16;
+      g.fillStyle = `#${dark.getHexString()}`;
+      g.beginPath(); g.moveTo(x, y - 15); g.lineTo(x + 15, y); g.lineTo(x, y + 15); g.lineTo(x - 15, y); g.closePath(); g.fill();
+      g.fillStyle = `#${gold.getHexString()}`; g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.fill();
+      g.fillStyle = `#${light.getHexString()}`; g.beginPath(); g.arc(x, y, 4, 0, Math.PI * 2); g.fill();
+    }
+  }
+  t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  t.wrapS = t.wrapT = RepeatWrapping;
+  t.repeat.set(2, 2);
+  patterns.set(key, t);
+  return t;
 }
 /** Clumps of hair spread over the top and back of the head, so the outline is soft and lumpy rather than a smooth cap. */
 function curls(count: number, cy: number, spread: number, r: number, colour: string, drop: number): ReactNode {
@@ -36,11 +67,11 @@ function curls(count: number, cy: number, spread: number, r: number, colour: str
   });
 }
 /** A tapered limb segment from radius `top` to `bottom`, centred at `at`. */
-function Limb({ at, top, bottom, length, colour, rough = 0.8, squash = 1 }: { at: V3; top: number; bottom: number; length: number; colour: string; rough?: number; squash?: number }) {
+function Limb({ at, top, bottom, length, colour, rough = 0.8, squash = 1, map, rot }: { at: V3; top: number; bottom: number; length: number; colour: string; rough?: number; squash?: number; map?: Texture | null; rot?: V3 }) {
   return (
-    <mesh position={at} scale={[1, 1, squash]} castShadow>
+    <mesh position={at} scale={[1, 1, squash]} rotation={rot} castShadow>
       <cylinderGeometry args={[top, bottom, length, 20, 1]} />
-      <meshStandardMaterial color={colour} roughness={rough} />
+      <meshStandardMaterial color={map ? "#ffffff" : colour} map={map ?? null} roughness={rough} />
     </mesh>
   );
 }
@@ -57,7 +88,10 @@ const Mat = ({ colour, rough = 0.8 }: { colour: string; rough?: number }) => <me
 export function Figure({ avatar, rig, build = "male" }: { avatar: Look; rig: RefObject<Rig>; build?: Build }) {
   const woman = build === "female";
   const { skin, hair, hairColor, outfit, outfitStyle, accessory } = avatar;
-  const tunic = outfitStyle === "tunic";
+  const TROUSERS = avatar.trousers ?? "#2b3347", SHOES = avatar.shoeColour ?? "#ebe8e1", shoes = avatar.shoes ?? "sneakers";
+  const cloth = useMemo(() => clothTexture(outfit, avatar.pattern ?? "plain"), [outfit, avatar.pattern]);
+  const robe = outfitStyle === "agbada" || outfitStyle === "kaftan";
+  const tunic = outfitStyle === "tunic" || robe;
   const shade = useMemo(() => {
     const s = new Color(skin);
     return {
@@ -67,9 +101,12 @@ export function Figure({ avatar, rig, build = "male" }: { avatar: Look; rig: Ref
       blush: `#${s.clone().lerp(new Color("#c4524a"), 0.22).getHexString()}`,
     };
   }, [skin, hairColor]);
-  const sleeve = (x: number): ReactNode => tunic
-    ? <Limb at={[0, -0.14, 0]} top={0.07} bottom={0.063} length={0.3} colour={outfit} />
-    : <Limb at={[0, -0.09, 0]} top={0.066} bottom={0.06} length={0.2} colour={outfit} />;
+  const sleeve = (x: number): ReactNode => outfitStyle === "agbada"
+    // Agbada sleeves: wide and flowing, folded over the shoulder.
+    ? <Limb at={[x < 0 ? -0.04 : 0.04, -0.2, 0]} top={0.09} bottom={0.2} length={0.46} colour={outfit} squash={0.55} map={cloth} />
+    : tunic
+      ? <Limb at={[0, -0.14, 0]} top={0.07} bottom={0.063} length={0.3} colour={outfit} map={cloth} />
+      : <Limb at={[0, -0.09, 0]} top={0.066} bottom={0.06} length={0.2} colour={outfit} map={cloth} />;
 
   return (
     <group ref={(g) => { rig.current.body = g; }} scale={woman ? 0.96 : 1}>
@@ -82,9 +119,16 @@ export function Figure({ avatar, rig, build = "male" }: { avatar: Look; rig: Ref
             <Limb at={[0, -0.2, 0]} top={0.063} bottom={0.04} length={0.4} colour={TROUSERS} />
             <Blob at={[0, -0.1, -0.025]} size={[0.062, 0.12, 0.062]} colour={TROUSERS} />
             <group ref={(g) => { rig.current.feet[i] = g; }} position={[0, -0.4, 0]}>
-              <Blob at={[0, -0.01, 0.0]} size={[0.045, 0.06, 0.05]} colour={SHOES} />
-              <Blob at={[0, -0.018, 0.06]} size={[0.05, 0.04, 0.12]} colour={SHOES} rough={0.6} />
-              <Blob at={[0, -0.04, 0.025]} size={[0.054, 0.018, 0.145]} colour={SOLES} rough={0.9} />
+              {shoes === "sandals" ? <>
+                {/* Bare foot on a flat sole with two straps. */}
+                <Blob at={[0, -0.012, 0.045]} size={[0.042, 0.03, 0.11]} colour={skin} rough={0.6} />
+                <Blob at={[0, -0.044, 0.035]} size={[0.05, 0.01, 0.14]} colour={SHOES} rough={0.8} />
+                {[0.0, 0.07].map((z) => <mesh key={z} position={[0, -0.01, z]}><boxGeometry args={[0.09, 0.012, 0.018]} /><Mat colour={SHOES} /></mesh>)}
+              </> : <>
+                <Blob at={[0, shoes === "boots" ? 0.03 : -0.01, 0.0]} size={[0.05, shoes === "boots" ? 0.1 : 0.06, 0.055]} colour={SHOES} />
+                <Blob at={[0, -0.018, 0.06]} size={[0.05, 0.04, 0.12]} colour={SHOES} rough={0.6} />
+                <Blob at={[0, -0.04, 0.025]} size={[0.054, 0.018, 0.145]} colour={SOLES} rough={0.9} />
+              </>}
             </group>
           </group>
         </group>
@@ -95,18 +139,34 @@ export function Figure({ avatar, rig, build = "male" }: { avatar: Look; rig: Ref
 
       {/* Upper body. It turns a little against the hips with every step. */}
       <group ref={(g) => { rig.current.torso = g; }} position={[0, 0.92, 0]} scale={woman ? [0.9, 1, 0.96] : [1, 1, 1]}>
-        <Limb at={[0, 0.28, 0]} top={0.175} bottom={0.15} length={0.56} colour={outfit} squash={0.62} rough={0.9} />
-        <Blob at={[0, 0.5, 0]} size={[0.2, 0.1, 0.115]} colour={outfit} rough={0.9} />
-        <Blob at={[0, 0.2, 0.005]} size={[0.16, 0.14, 0.11]} colour={outfit} rough={0.9} />
-        {!tunic && <>
+        <Limb at={[0, 0.28, 0]} top={0.175} bottom={0.15} length={0.56} colour={outfit} squash={0.62} rough={0.9} map={cloth} />
+        <Blob at={[0, 0.5, 0]} size={[0.2, 0.1, 0.115]} colour={outfit} rough={0.9} map={cloth} />
+        <Blob at={[0, 0.2, 0.005]} size={[0.16, 0.14, 0.11]} colour={outfit} rough={0.9} map={cloth} />
+        {outfitStyle === "polo" && <>
+          {[-0.05, 0.05].map((x) => <mesh key={x} position={[x, 0.55, 0.075]} rotation={[0.5, 0, x < 0 ? 0.5 : -0.5]}><boxGeometry args={[0.07, 0.012, 0.05]} /><Mat colour={outfit} rough={0.9} /></mesh>)}
+          {[0.48, 0.44].map((y) => <Blob key={y} at={[0, y, 0.105]} size={[0.008, 0.008, 0.004]} colour="#f4f1ea" shadow={false} />)}
+        </>}
+        {outfitStyle === "tee" && <>
           <mesh position={[0, 0.4, 0.108]}><boxGeometry args={[0.012, 0.5, 0.012]} /><Mat colour="#d8d8d8" rough={0.4} /></mesh>
           <Blob at={[0, 0.42, 0.095]} size={[0.07, 0.17, 0.03]} colour="#f4f1ea" rough={0.9} shadow={false} />
           <Blob at={[0, 0.0, 0.02]} size={[0.185, 0.04, 0.125]} colour={outfit} rough={0.9} />
         </>}
-        {tunic && <Limb at={[0, -0.08, 0]} top={0.16} bottom={0.235} length={0.62} colour={outfit} squash={0.78} rough={0.9} />}
+        {outfitStyle === "tunic" && <Limb at={[0, -0.08, 0]} top={0.16} bottom={0.235} length={0.62} colour={outfit} squash={0.78} rough={0.9} map={cloth} />}
+        {outfitStyle === "kaftan" && <>
+          {/* A long kaftan to below the knee, with embroidery down the front. */}
+          <Limb at={[0, -0.2, 0]} top={0.16} bottom={0.21} length={0.86} colour={outfit} squash={0.72} rough={0.9} map={cloth} />
+          <mesh position={[0, 0.34, 0.11]}><boxGeometry args={[0.05, 0.42, 0.01]} /><Mat colour="#d4af37" rough={0.5} /></mesh>
+        </>}
+        {outfitStyle === "agbada" && <>
+          {/* Agbada: a wide outer robe over a long inner garment, falling almost to the feet. */}
+          <Limb at={[0, -0.3, 0]} top={0.16} bottom={0.2} length={1.0} colour={outfit} squash={0.75} rough={0.9} map={cloth} />
+          <Limb at={[0, 0.05, 0]} top={0.3} bottom={0.42} length={0.95} colour={outfit} squash={0.45} rough={0.9} map={cloth} />
+          <mesh position={[0, 0.36, 0.13]}><boxGeometry args={[0.12, 0.3, 0.01]} /><Mat colour="#d4af37" rough={0.5} /></mesh>
+        </>}
         {/* Collar and neck. */}
         <mesh position={[0, 0.575, 0]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.062, 0.016, 8, 20]} /><Mat colour={outfit} rough={0.9} /></mesh>
         <Limb at={[0, 0.6, 0]} top={0.048} bottom={0.056} length={0.12} colour={skin} rough={0.65} />
+        {accessory === "beads" && Array.from({ length: 16 }, (_, k) => { const a = (k / 16) * Math.PI * 2; return <Blob key={k} at={[Math.sin(a) * 0.085, 0.555 - Math.max(0, Math.cos(a)) * 0.05, Math.cos(a) * 0.075]} size={[0.012, 0.012, 0.012]} colour={k % 2 ? "#c0392b" : "#d4af37"} rough={0.3} shadow={false} />; })}
         {accessory === "scarf" && <mesh position={[0, 0.585, 0.005]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.075, 0.032, 10, 22]} /><Mat colour="#d99a2b" rough={0.9} /></mesh>}
 
         {/* Arms: shoulder, upper arm, elbow, forearm, wrist, and a hand with four fingers and a thumb. */}
@@ -119,6 +179,7 @@ export function Figure({ avatar, rig, build = "male" }: { avatar: Look; rig: Ref
               <Blob at={[0, 0, 0]} size={[0.045, 0.045, 0.045]} colour={skin} rough={0.65} />
               <Limb at={[0, -0.13, 0]} top={0.042} bottom={0.03} length={0.27} colour={skin} rough={0.65} />
               <Blob at={[0, -0.07, 0.004]} size={[0.045, 0.085, 0.045]} colour={skin} rough={0.65} />
+              {accessory === "watch" && i === 0 && <mesh position={[0, -0.24, 0]}><cylinderGeometry args={[0.036, 0.036, 0.025, 14]} /><Mat colour="#2a2d31" rough={0.4} /></mesh>}
               <group ref={(g) => { rig.current.hands[i] = g; }} position={[0, -0.275, 0]} rotation={[-0.15, 0, 0]}>
                 <Blob at={[0, -0.04, 0]} size={[0.037, 0.05, 0.017]} colour={skin} rough={0.65} />
                 {[-0.024, -0.008, 0.008, 0.024].map((fx, k) => (
@@ -167,6 +228,22 @@ export function Figure({ avatar, rig, build = "male" }: { avatar: Look; rig: Ref
             <mesh position={[0, 0.098, -0.01]} scale={[0.093, 0.115, 0.108]} castShadow><sphereGeometry args={[1, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.47]} /><Mat colour={hairColor} rough={0.9} /></mesh>
             {curls(14, 0.1, 0.082, 0.04, hairColor, 0.12)}
           </>}
+          {hair === "lowcut" && <mesh position={[0, 0.098, -0.01]} scale={[0.091, 0.113, 0.105]} castShadow><sphereGeometry args={[1, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.45]} /><Mat colour={hairColor} rough={1} /></mesh>}
+          {hair === "cornrows" && <>
+            <mesh position={[0, 0.098, -0.01]} scale={[0.093, 0.115, 0.108]} castShadow><sphereGeometry args={[1, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.5]} /><Mat colour={hairColor} rough={0.9} /></mesh>
+            {[-0.06, -0.03, 0, 0.03, 0.06].map((x) => <mesh key={x} position={[x, 0.15, -0.02]} rotation={[Math.PI / 2, 0, 0]} scale={[1, 1, 1]}><torusGeometry args={[0.1, 0.008, 6, 20, Math.PI]} /><Mat colour={hairColor} rough={0.8} /></mesh>)}
+          </>}
+          {hair === "bun" && <>
+            <mesh position={[0, 0.098, -0.01]} scale={[0.094, 0.117, 0.109]} castShadow><sphereGeometry args={[1, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.52]} /><Mat colour={hairColor} rough={0.85} /></mesh>
+            <Blob at={[0, 0.2, -0.06]} size={[0.055, 0.05, 0.055]} colour={hairColor} rough={0.85} />
+          </>}
+          {hair === "locs" && <>
+            <mesh position={[0, 0.098, -0.01]} scale={[0.096, 0.12, 0.11]} castShadow><sphereGeometry args={[1, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.55]} /><Mat colour={hairColor} rough={0.95} /></mesh>
+            {Array.from({ length: 14 }, (_, k) => { const a = -1.9 + (k / 13) * 3.8; return (
+              <group key={k} position={[Math.sin(a) * 0.09, 0.1, Math.cos(a) * 0.09 - 0.02]} rotation={[Math.cos(a) * 0.25, 0, -Math.sin(a) * 0.25]}>
+                <Limb at={[0, -0.12, 0]} top={0.016} bottom={0.013} length={0.26 + (k % 3) * 0.03} colour={hairColor} rough={0.95} />
+              </group>); })}
+          </>}
           {hair === "afro" && <>
             <Blob at={[0, 0.115, -0.012]} size={[0.118, 0.115, 0.12]} colour={hairColor} rough={1} />
             {curls(26, 0.115, 0.12, 0.05, hairColor, 0.2)}
@@ -186,6 +263,11 @@ export function Figure({ avatar, rig, build = "male" }: { avatar: Look; rig: Ref
             <Blob at={[0.02, 0.205, 0.012]} size={[0.115, 0.055, 0.1]} colour={outfit} rough={0.85} rot={[0, 0, 0.2]} />
             <Blob at={[-0.045, 0.235, 0.0]} size={[0.075, 0.05, 0.075]} colour={outfit} rough={0.85} rot={[0, 0, -0.3]} />
             <Blob at={[0.06, 0.24, 0.015]} size={[0.06, 0.045, 0.06]} colour={outfit} rough={0.85} />
+          </>}
+          {accessory === "fila" && <>
+            {/* A soft cap worn folded over to one side. */}
+            <mesh position={[0, 0.125, -0.005]} scale={[0.1, 0.09, 0.112]} castShadow><sphereGeometry args={[1, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.5]} /><Mat colour={outfit} rough={0.9} /></mesh>
+            <Blob at={[0.06, 0.2, 0]} size={[0.07, 0.04, 0.09]} colour={outfit} rough={0.9} rot={[0, 0, -0.6]} />
           </>}
           {accessory === "cap" && <>
             <mesh position={[0, 0.105, -0.005]} scale={[0.096, 0.104, 0.11]} castShadow><sphereGeometry args={[1, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.5]} /><Mat colour="#222831" rough={0.85} /></mesh>

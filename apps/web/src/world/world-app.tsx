@@ -2,16 +2,21 @@
 /* eslint-disable react-hooks/immutability -- the game's live state (position, input, vehicles) lives in refs written by event handlers and read by the 3D loop; re-rendering for it would be the bug. */
 // Everything 3D is imported from here, and this file is downloaded only when someone enters the world.
 // It joins the pieces: the 3D scene, the player and vehicles, traffic and people, the HUD, menus, search, map and sound.
-import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { PerformanceMonitor } from "@react-three/drei";
 import {
-  LANDMARKS, ROADS, SPAWN, VEHICLE_SPAWNS, distanceToLine, findRoute, formatNaira, nearestPointOn, newFleet, newTraffic, streetAt, vehicleColliders,
+  BENCH_SEATS, DOORS, LANDMARKS, PLACEMENTS, ROADS, SPAWN, VEHICLE_SPAWNS, payFor, unlocksFor, distanceToLine, findRoute, formatNaira, nearestPointOn, newFleet, newTraffic, streetAt, vehicleColliders,
   type Build, type Landmark, type Look, type Pt, type Route,
 } from "@ikole/shared";
 import { Button } from "@/components/ui";
 import { Headlight } from "./atmosphere";
+import { CharacterCreator } from "./character-creator";
+import { EmoteWheel, Objective, Toasts, Tokens } from "./game-ui";
+import { Journal } from "./journal";
+import { useProfile, useProgress } from "./use-progress";
+import { ChatBox, Lobby, RemotePlayers, useMultiplayer } from "./multiplayer";
 import { GameAudio, saveSound, soundWanted } from "./audio";
 import { Coach } from "./coach";
 import { loadControls, markTutorial, saveControls, tutorialSeen, type ControlSettings } from "./controls-settings";
@@ -26,7 +31,8 @@ import { PauseMenu } from "./pause-menu";
 import { People, type Mover } from "./people";
 import { Phone } from "./phone";
 import { PhoneApps } from "./phone-apps";
-import { Player, type Drive, type Position, type Rules } from "./player";
+import { Interior } from "./interior";
+import { newGame, Player, type Drive, type Game, type Position, type Rules } from "./player";
 import { detectQuality, lower, saveChoice, SETTINGS, thisDevice, type Quality, type QualityChoice } from "./quality";
 import { QualitySelect } from "./quality-select";
 import { RouteLine, TrafficLights, TrafficSim } from "./roads-view";
@@ -38,7 +44,10 @@ import { VehicleLighting, Vehicles } from "./vehicle-models";
 import { useWallet } from "./wallet-store";
 
 type Load = { state: "loading"; progress: number | null } | { state: "ready"; kit: Kit } | { state: "error" };
-type PanelId = "pause" | "search" | "map" | "phone" | null;
+type PanelId = "pause" | "search" | "map" | "phone" | "journal" | "creator" | "emotes" | "multiplayer" | null;
+type JournalTab = "profile" | "achievements" | "inventory" | "places" | "challenges";
+/** How many computer-driven vehicles, from the traffic setting and the graphics level. */
+const trafficCount = (q: Quality, t: EnvSettings["traffic"]) => (t === "off" ? 0 : Math.round((q === "low" ? 7 : q === "high" || q === "ultra" ? 16 : 11) * (t === "light" ? 0.5 : t === "busy" ? 1.5 : 1)));
 
 class SceneBoundary extends Component<{ children: ReactNode; onError: () => void }, { failed: boolean }> {
   state = { failed: false };
@@ -47,6 +56,13 @@ class SceneBoundary extends Component<{ children: ReactNode; onError: () => void
   render() { return this.state.failed ? null : this.props.children; }
 }
 
+const Post = lazy(() => import("./post"));
+/** Measures frames per second for the optional on-screen counter. */
+function Fps({ out }: { out: { current: number } }) {
+  const acc = useRef({ frames: 0, time: 0 });
+  useFrame((_, dt) => { const a = acc.current; a.frames++; a.time += dt; if (a.time >= 0.5) { out.current = Math.round(a.frames / a.time); a.frames = 0; a.time = 0; } });
+  return null;
+}
 const MODE_KEY = "ikole:mode";
 const savedMode = (): GameMode => { try { const m = localStorage.getItem(MODE_KEY); return m === "drive" || m === "discovery" || m === "walk" || m === "navigate" ? m : "free"; } catch { return "free"; } };
 const saveMode = (m: GameMode) => { try { localStorage.setItem(MODE_KEY, m); } catch { /* this visit only */ } };
@@ -109,15 +125,36 @@ export default function WorldApp({ avatar, build, name, initialChoice, onLeave }
   // ---- The game's live state, kept in refs so the 3D loop never waits on React ----
   const position = useRef<Position>({ ...SPAWN, facing: Math.PI });
   const fleet = useRef(newFleet());
-  const [traffic] = useState(() => ({ current: newTraffic(quality === "low" ? 7 : quality === "high" ? 16 : 11) }));
+  const [traffic] = useState(() => ({ current: newTraffic(trafficCount(quality, env.settings.traffic), env.settings.emergency) }));
+  const [trafficKey, setTrafficKey] = useState(0);
+  const [journalTab, setJournalTab] = useState<JournalTab>("profile");
   const drive = useRef<Drive>({ id: null, transition: null });
   const live = useRef<Live>(newLive());
   const crowd = useRef<{ x: number; z: number }[]>([]);
   const movers = useRef<Mover[]>([]);
   const rules = useRef<Rules>({ canDrive: mode !== "walk" });
   const marks = useRef<MapMarks>({ route: null, dest: null, highlight: null });
+  const game = useRef<Game>(newGame());
+  const [room, setRoom] = useState<{ id: string; door: number } | null>(null);
   const { wallet, apply } = useWallet();
+  const chime = useCallback(() => audio.current?.chime(), []);
+  const { progress, active, toasts, toast, dismiss, tick, startChallenge, abandon, record } = useProgress(apply, chime);
+  const { profile, save: saveProfile } = useProfile({ name, look: avatar, build }, progress.tokens.length);
+  const net = useMultiplayer({ profile, position, live, game, drive, fleet, rules, onNote: (title, text) => toast({ title, text, tone: "info" }) });
+  const [chatOpen, setChatOpen] = useState(false);
+  const collected = useRef(new Set<string>());
+  useEffect(() => { collected.current = new Set(progress.tokens); }, [progress.tokens]);
   const [prompt, setPrompt] = useState<string | null>(null);
+  const [repair, setRepair] = useState(0);
+  const fps = useRef(0);
+  const [fpsShown, setFpsShown] = useState(0);
+  const repairNow = () => {
+    const v = drive.current.id ? fleet.current.find((f) => f.id === drive.current.id) : null;
+    if (!v || !repair) return;
+    const r = apply((w) => payFor(w, repair, `Repaired the ${v.type}`, Date.now()));
+    if (r.ok) { v.damage = undefined; toast({ title: "Vehicle repaired", text: r.message, tone: "info" }); }
+    else toast({ title: "Can't pay for the repair", text: r.error, tone: "warn" });
+  };
   const [driving, setDriving] = useState(false);
 
   // ---- Sound ----
@@ -126,6 +163,7 @@ export default function WorldApp({ avatar, build, name, initialChoice, onLeave }
   const fx = useRef<Fx>({
     footstep: () => audio.current?.footstep(), engine: (l, t) => audio.current?.engine(l, t), horn: (on) => audio.current?.horn(on),
     skid: (l) => audio.current?.skid(l), impact: (s) => audio.current?.impact(s), door: () => audio.current?.door(), jump: () => audio.current?.jump(),
+    siren: (l) => audio.current?.siren(l),
   });
   useEffect(() => {
     const a = new GameAudio();
@@ -144,11 +182,19 @@ export default function WorldApp({ avatar, build, name, initialChoice, onLeave }
     const id = setInterval(() => {
       const p = position.current;
       const near = traffic.current.filter((t) => Math.hypot(t.x - p.x, t.z - p.z) < 70).length;
-      audio.current?.ambient({ rain: env.rain, night: env.night, traffic: Math.min(1, near / 5), wind: Math.min(1, Math.abs(live.current.speed) / 18 + env.rain * 0.4) });
+      const people = env.indoors ? 0 : crowd.current.filter((c) => Math.hypot(c.x - p.x, c.z - p.z) < 18).length;
+      const siren = traffic.current.reduce((m, t) => (t.siren ? Math.max(m, 1 - Math.hypot(t.x - p.x, t.z - p.z) / 120) : m), 0);
+      const outside = env.indoors ? 0.15 : 1;
+      audio.current?.ambient({ rain: env.rain * outside, night: env.night, traffic: Math.min(1, near / 5) * outside, wind: Math.min(1, Math.abs(live.current.speed) / 18 + env.wind * 0.6) * outside, crowd: Math.min(1, people / 4), siren: siren * outside });
     }, 250);
     return () => clearInterval(id);
   }, [traffic]);
-  const changeEnv = (s: EnvSettings) => { setEnvSettings(s); env.settings = s; saveEnv(s); audio.current?.setLevels(s.music, s.sfx); };
+  const changeEnv = (s: EnvSettings) => {
+    const refill = s.traffic !== env.settings.traffic || s.emergency !== env.settings.emergency;
+    setEnvSettings(s); env.settings = s; saveEnv(s); audio.current?.setLevels(s.music, s.sfx);
+    // A new traffic level replaces the computer-driven vehicles.
+    if (refill) { traffic.current = newTraffic(trafficCount(quality, s.traffic), s.emergency); setTrafficKey((k) => k + 1); }
+  };
 
   // ---- Panels, keys and quality ----
   const [note, setNote] = useState<string | null>(null);
@@ -167,6 +213,10 @@ export default function WorldApp({ avatar, build, name, initialChoice, onLeave }
     else if (code === "KeyN") { setSearchTab("streets"); toggle("search"); }
     else if (code === "KeyP") setPanel((now) => (now === "pause" ? null : now ? now : "pause"));
     else if (code === "KeyL") toggleFullscreen();
+    else if (code === "KeyB") setPanel((now) => (now === "emotes" ? null : now ? now : "emotes"));
+    else if (code === "KeyI") { setJournalTab("inventory"); toggle("journal"); }
+    else if (code === "KeyJ") { setJournalTab("profile"); toggle("journal"); }
+    else if (code === "KeyT") setChatOpen((o) => !o);
   }, [ready, started, toggle, toggleFullscreen]);
   const paused = !ready || !started || panel !== null;
   const { input, look, resetTutorial } = useInput(paused, onEscape, settings, onUiKey);
@@ -180,6 +230,33 @@ export default function WorldApp({ avatar, build, name, initialChoice, onLeave }
     setAuto(lower);
   }, []);
   const finishCoach = useCallback(() => { markTutorial(true); setCoach(false); }, []);
+
+  // ---- Progress: discoveries, tokens, achievements and challenges, a few times a second ----
+  const lastDist = useRef({ walked: 0, driven: 0 });
+  const roomSeen = useRef<string | null>(null);
+  const emoteSeen = useRef<string | null>(null);
+  useEffect(() => {
+    if (!started) return;
+    let sinceSave = 0;
+    const id = setInterval(() => {
+      const L = live.current, p = position.current;
+      const walked = L.walked - lastDist.current.walked, driven = L.driven - lastDist.current.driven;
+      lastDist.current = { walked: L.walked, driven: L.driven };
+      tick({ x: p.x, z: p.z, hour: env.hour, raining: env.rain > 0.5, walked, driven, indoors: !!L.room });
+      // Buildings entered and emotes used count towards achievements.
+      if (L.room && L.room !== roomSeen.current && game.current.outside) {
+        const key = `${L.place ?? "Building"}@${Math.round(game.current.outside.x)},${Math.round(game.current.outside.z)}`;
+        record((pr) => (pr.rooms.includes(key) ? pr : { ...pr, rooms: [...pr.rooms, key].slice(-200) }));
+      }
+      roomSeen.current = L.room;
+      if (L.emote && L.emote !== emoteSeen.current) record((pr) => (pr.emotes.includes(L.emote!) ? pr : { ...pr, emotes: [...pr.emotes, L.emote!] }));
+      emoteSeen.current = L.emote;
+      // Where the player is, for "continue where you left off".
+      sinceSave += 0.4;
+      if (sinceSave > 5 && !L.room) { sinceSave = 0; record((pr) => ({ ...pr, last: { x: Math.round(p.x * 10) / 10, z: Math.round(p.z * 10) / 10, facing: p.facing, vehicle: drive.current.id } })); }
+    }, 400);
+    return () => clearInterval(id);
+  }, [started, tick, record]);
 
   // ---- Navigation ----
   const [dest, setDest] = useState<Destination | null>(null);
@@ -214,6 +291,7 @@ export default function WorldApp({ avatar, build, name, initialChoice, onLeave }
   const teleport = (x: number, z: number) => {
     const spot = roadSpot(x, z), pos = position.current, d = drive.current;
     const heading = Math.atan2(spot.dir[0], spot.dir[1]);
+    if (game.current.room || game.current.seat) game.current = newGame();
     const v = d.id ? fleet.current.find((f) => f.id === d.id) : null;
     if (v) {
       // On the right-hand side of the road, facing along it.
@@ -226,6 +304,8 @@ export default function WorldApp({ avatar, build, name, initialChoice, onLeave }
     }
     input.current.yaw = heading + Math.PI;
     input.current.recentre = null;
+    // In multiplayer the server must agree to the jump (it allows spots beside roads, now and then).
+    if (net.status === "connected") net.teleport(position.current.x, position.current.z);
   };
   const go = (p: Pick) => {
     const at = p.kind === "street" ? (() => { const g = p.street.geometry!; return { x: g[Math.floor(g.length / 2)][0], z: g[Math.floor(g.length / 2)][1] }; })() : p.place;
@@ -246,8 +326,26 @@ export default function WorldApp({ avatar, build, name, initialChoice, onLeave }
     setPanel(null);
   };
 
+  // Test builds only: let browser tests put the player somewhere and see what is nearby.
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_EXPOSE_WORLD !== "true") return;
+    Object.assign(window, { __ikole: {
+      place: (x: number, z: number, facing = 0) => { getOut(); Object.assign(position.current, { x, z, facing }); input.current.yaw = facing + Math.PI; },
+      doors: () => DOORS.map((d) => ({ x: d.x, z: d.z, facing: d.facing, room: d.room, name: d.name })),
+      benches: () => BENCH_SEATS.slice(0, 20),
+      walls: () => PLACEMENTS.filter((p) => p.kind === "wall" || p.kind === "fence").map((p) => ({ x: p.x, z: p.z, turn: p.turn ?? 0, kind: p.kind })),
+      fleet: () => fleet.current.map((v) => ({ id: v.id, type: v.type, x: v.x, z: v.z, heading: v.heading, damage: v.damage ?? null })),
+      traffic: () => traffic.current.map((v) => ({ id: v.id, type: v.type, x: v.x, z: v.z, speed: v.speed, siren: !!v.siren })),
+    } });
+  });
+
   // ---- Modes ----
-  const getOut = () => { const v = drive.current.id ? fleet.current.find((f) => f.id === drive.current.id) : null; if (v) { v.speed = 0; v.braking = false; } drive.current = { id: null, transition: null }; };
+  const getOut = () => {
+    const v = drive.current.id ? fleet.current.find((f) => f.id === drive.current.id) : null;
+    if (v) { v.speed = 0; v.braking = false; v.siren = false; }
+    drive.current = { id: null, transition: null };
+    game.current = newGame();
+  };
   const applyMode = (m: GameMode, first: boolean) => {
     setMode(m); saveMode(m);
     rules.current.canDrive = m !== "walk";
@@ -260,8 +358,20 @@ export default function WorldApp({ avatar, build, name, initialChoice, onLeave }
     }
     if (m === "discovery") { setSearchTab("streets"); setPanel("search"); }
     else if (m === "navigate") { setSearchTab("places"); setPanel("search"); }
+    else if (m === "challenge") { setJournalTab("challenges"); setPanel("journal"); }
+    else if (m === "multiplayer") setPanel("multiplayer");
     else setPanel(null);
     if (first) setStarted(true);
+  };
+  /** Back to where the player last was, with the vehicle they were driving parked beside them. */
+  const resume = () => {
+    const last = progress.last;
+    if (!last) return;
+    getOut();
+    const v = last.vehicle ? fleet.current.find((f) => f.id === last.vehicle) : null;
+    if (v) { v.x = last.x; v.z = last.z; v.heading = last.facing; drive.current = { id: v.id, transition: null }; }
+    Object.assign(position.current, { x: last.x, z: last.z, facing: last.facing });
+    input.current.yaw = last.facing + Math.PI;
   };
   const respawn = () => {
     getOut();
@@ -276,6 +386,12 @@ export default function WorldApp({ avatar, build, name, initialChoice, onLeave }
     const id = setInterval(() => {
       setPrompt((old) => (old === live.current.prompt ? old : live.current.prompt));
       setDriving(!!live.current.vehicleId);
+      if (env.settings.showFps) setFpsShown(fps.current);
+      // A damaged vehicle at a standstill can be repaired, for a price that grows with the damage.
+      const w = live.current.vehicleId && Math.abs(live.current.speed) < 1 ? live.current.wear : 0;
+      setRepair(w > 0.04 ? Math.round((500 + w * 9500) / 100) * 100 : 0);
+      const L = live.current;
+      setRoom((old) => (L.room ? (old?.id === L.room && Math.abs(old.door - L.roomDoor) < 0.05 ? old : { id: L.room, door: L.roomDoor }) : null));
     }, 150);
     return () => clearInterval(id);
   }, []);
@@ -341,17 +457,22 @@ export default function WorldApp({ avatar, build, name, initialChoice, onLeave }
               })}
             >
               {choice === "auto" && <PerformanceMonitor onDecline={decline} />}
-              <Scenery kit={load.kit} quality={quality} position={position} />
+              <Fps out={fps} />
+              {SETTINGS[quality].post && !room && <Suspense fallback={null}><Post /></Suspense>}
+              <group visible={!room}><Scenery kit={load.kit} quality={quality} position={position} /></group>
+              {room && <Interior room={room.id as Parameters<typeof Interior>[0]["room"]} door={room.door} />}
               <VehicleLighting />
               <Vehicles fleet={fleet} />
-              <Vehicles fleet={traffic} />
+              <Vehicles key={trafficKey} fleet={traffic} drivers />
+              {!room && <Tokens position={position} collected={collected} />}
               {quality !== "low" && <Headlight fleet={fleet} driven={drive} />}
               <EachFrame run={syncMovers} />
               <TrafficSim traffic={traffic} others={others} />
               <TrafficLights />
-              <People position={position} limit={quality === "low" ? 10 : quality === "high" ? 26 : 18} crowd={crowd} movers={movers} />
+              {!room && <People position={position} limit={Math.round((quality === "low" ? 10 : quality === "high" || quality === "ultra" ? 26 : 18) * (envSettings.people === "few" ? 0.5 : envSettings.people === "many" ? 1.6 : 1))} crowd={crowd} movers={movers} />}
               <RouteLine points={dest ? route : null} />
-              <Player avatar={avatar} build={build} input={input} position={position} fleet={fleet} traffic={traffic} crowd={crowd} drive={drive} live={live} rules={rules} fx={fx} />
+              {net.status === "connected" && <RemotePlayers remotes={net.remotes} game={game} roster={net.roster} me={net.me} />}
+              <Player avatar={profile.look} build={profile.build} input={input} position={position} fleet={fleet} traffic={traffic} crowd={crowd} drive={drive} live={live} rules={rules} fx={fx} game={game} />
             </Canvas>
           </SceneBoundary>
         </div>
@@ -359,7 +480,7 @@ export default function WorldApp({ avatar, build, name, initialChoice, onLeave }
 
       {playing && (
         <div className="pointer-events-none absolute inset-0">
-          <Hud position={position} live={live} traffic={traffic} marks={marks} dest={dest} route={dest ? route : null} touch={touch} onStopNav={() => setDest(null)} onOpenMap={() => setPanel("map")} />
+          <Hud position={position} live={live} traffic={traffic} marks={marks} tokens={collected} dest={dest} route={dest ? route : null} touch={touch} onStopNav={() => setDest(null)} onOpenMap={() => setPanel("map")} />
           <div className="absolute left-3 top-[calc(0.75rem+env(safe-area-inset-top))] flex gap-2 max-sm:hidden">
             <div className="pointer-events-auto rounded-panel bg-[#0e1530]/70 px-3 py-1.5 text-white backdrop-blur-md">
               <p className="font-display text-sm font-extrabold tracking-wide">IKOLE <span className="text-harvest">3D</span></p>
@@ -372,6 +493,9 @@ export default function WorldApp({ avatar, build, name, initialChoice, onLeave }
             <HudButton label={env.camera === "first" ? "Switch to third person" : "Switch to first person"} keyHint="C" onClick={() => input.current.keys.add("KeyC")}>{Icon.camera}</HudButton>
             <HudButton label={sound ? "Sound off" : "Sound on"} onClick={() => changeSound(!sound)} pressed={sound}>{sound ? Icon.soundOn : Icon.soundOff}</HudButton>
             {canFullscreen && <HudButton label={fullscreen ? "Leave full screen" : "Full screen"} keyHint="L" onClick={toggleFullscreen}>{fullscreen ? Icon.exitFull : Icon.full}</HudButton>}
+            {(mode === "multiplayer" || net.status === "connected") && <HudButton label={net.status === "connected" ? `Multiplayer: session ${net.session}` : "Multiplayer"} onClick={() => setPanel("multiplayer")} pressed={net.status === "connected"}>{Icon.people}</HudButton>}
+            <HudButton label="Journal" keyHint="J" onClick={() => { setJournalTab("profile"); setPanel("journal"); }}>{Icon.journal}</HudButton>
+            <HudButton label="Emotes" keyHint="B" onClick={() => setPanel("emotes")}>{Icon.emote}</HudButton>
             <HudButton label="Phone" onClick={() => setPanel("phone")}>{Icon.phone}</HudButton>
             <HudButton label="Pause and settings" keyHint="Esc" onClick={() => setPanel("pause")}>{Icon.pause}</HudButton>
           </div>
@@ -387,13 +511,51 @@ export default function WorldApp({ avatar, build, name, initialChoice, onLeave }
               </button>
             </div>
           )}
-          {touch && !panel && <TouchControls input={input} driving={driving} side={settings.padSide} />}
+          {touch && !panel && <TouchControls input={input} driving={driving} side={settings.padSide} onEmotes={() => setPanel("emotes")} />}
+          {!panel && <Objective active={active} />}
+          {envSettings.showFps && <p className="absolute bottom-1 left-1/2 -translate-x-1/2 rounded bg-black/60 px-2 py-0.5 font-mono text-xs text-[#9ef59e]" aria-label={`${fpsShown} frames per second`}>{fpsShown} fps · {quality}</p>}
+          {repair > 0 && !panel && (
+            <div className={`absolute inset-x-0 flex justify-center px-4 ${touch ? "bottom-[calc(14.5rem+env(safe-area-inset-bottom))]" : "bottom-48"}`}>
+              <button type="button" onClick={repairNow} className="pointer-events-auto min-h-11 rounded-full border-2 border-white/40 bg-[#3a1015]/85 px-5 font-semibold text-white shadow-lg backdrop-blur-md hover:bg-[#5a1a22]">
+                Repair vehicle ({formatNaira(repair)})
+              </button>
+            </div>
+          )}
         </div>
       )}
       {touch && playing && !panel && <Joystick input={input} side={settings.padSide} />}
       {coach && playing && !panel && <Coach input={input} touch={touch} onFinish={finishCoach} />}
+      {playing && <Toasts toasts={toasts} onDone={dismiss} />}
+      {playing && net.status === "connected" && !panel && <ChatBox chat={net.chat} open={chatOpen} onSend={net.say} onClose={() => setChatOpen(false)} />}
+      {playing && panel === "multiplayer" && (
+        <div className="absolute inset-0 z-30 grid place-items-center bg-[#070b1a]/60 p-4">
+          <Lobby status={net.status} session={net.session} roster={net.roster} me={net.me.current}
+            onCreate={() => net.connect()} onJoin={(c) => net.connect(c)} onLeave={net.disconnect} onClose={() => setPanel(null)} />
+        </div>
+      )}
 
-      {ready && !started && <TitleScreen name={name} initial={mode} onStart={(m) => applyMode(m, true)} />}
+      {ready && !started && panel !== "creator" && (
+        <TitleScreen name={profile.name} initial={mode} canContinue={!!progress.last}
+          onStart={(m, resumeLast) => { if (resumeLast) resume(); applyMode(m, true); }} onCharacter={() => setPanel("creator")} />
+      )}
+      {ready && panel === "creator" && (
+        <div className="absolute inset-0 z-30 grid place-items-center bg-[#070b1a]/70 p-4">
+          <CharacterCreator initial={profile} unlocked={unlocksFor(progress.tokens.length)}
+            onSave={(pr) => { saveProfile(pr); setPanel(null); toast({ title: "Character saved", text: `Looking good, ${pr.name}.`, tone: "info" }); }}
+            onCancel={() => setPanel(null)} />
+        </div>
+      )}
+      {playing && panel === "journal" && (
+        <div className="absolute inset-0 z-30 grid place-items-center bg-[#070b1a]/60 p-4">
+          <Journal initialTab={journalTab} profile={profile} progress={progress} wallet={wallet} active={active}
+            onEditCharacter={() => setPanel("creator")}
+            onSavePlace={(nm) => { const p = position.current; record((pr) => ({ ...pr, saved: [...pr.saved, { name: nm, x: Math.round(p.x * 10) / 10, z: Math.round(p.z * 10) / 10 }].slice(0, 20) })); toast({ title: `Saved: ${nm}`, tone: "info" }); }}
+            onGoPlace={(pl) => { teleport(pl.x, pl.z); setPanel(null); setNote(`You are at ${pl.name}.`); }}
+            onRemovePlace={(pl) => record((pr) => ({ ...pr, saved: pr.saved.filter((x) => x !== pl && !(x.name === pl.name && x.x === pl.x && x.z === pl.z)) }))}
+            onStartChallenge={() => { startChallenge(position.current); setPanel(null); }} onAbandon={abandon} onClose={() => setPanel(null)} />
+        </div>
+      )}
+      {playing && panel === "emotes" && <EmoteWheel onPick={(k) => { input.current.keys.add(k); setPanel(null); }} onClose={() => setPanel(null)} />}
 
       {playing && panel === "pause" && (
         <div className="absolute inset-0 z-30 grid place-items-center bg-[#070b1a]/60 p-4">
@@ -403,6 +565,7 @@ export default function WorldApp({ avatar, build, name, initialChoice, onLeave }
             choice={choice} auto={auto} onChoice={(v) => { setChoice(v); saveChoice(v); }}
             onResume={() => setPanel(null)} onRespawn={respawn} onSearch={() => { setSearchTab("streets"); setPanel("search"); }} onMap={() => setPanel("map")}
             onTutorial={() => { markTutorial(false); resetTutorial(); setCoach(true); setPanel(null); }} onLeave={onLeave}
+            onCharacter={() => setPanel("creator")} onJournal={() => { setJournalTab("profile"); setPanel("journal"); }}
           />
         </div>
       )}

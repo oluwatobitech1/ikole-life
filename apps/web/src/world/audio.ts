@@ -25,7 +25,8 @@ export class GameAudio {
   private musicLevel = 0.5;
   private sfxLevel = 0.9;
   private noiseBuffer: AudioBuffer | null = null;
-  private loops: Partial<Record<"rain" | "wind" | "traffic" | "skid", { gain: GainNode; filter: BiquadFilterNode }>> = {};
+  private loops: Partial<Record<"rain" | "wind" | "traffic" | "skid" | "crowd", { gain: GainNode; filter: BiquadFilterNode }>> = {};
+  private sirenNodes: { gain: GainNode } | null = null;
   private hornNodes: { gain: GainNode; oscs: OscillatorNode[] } | null = null;
   private engineType: VehicleType | null = null;
   private lastImpact = 0;
@@ -69,6 +70,7 @@ export class GameAudio {
     this.engineGain = null;
     this.loops = {};
     this.hornNodes = null;
+    this.sirenNodes = null;
     void this.ctx?.close();
     this.ctx = null;
     this.master = null;
@@ -123,7 +125,7 @@ export class GameAudio {
     src.stop(t + length + 0.05);
   }
 
-  private loop(name: "rain" | "wind" | "traffic" | "skid", type: BiquadFilterType, freq: number, q = 0.7) {
+  private loop(name: "rain" | "wind" | "traffic" | "skid" | "crowd", type: BiquadFilterType, freq: number, q = 0.7) {
     let l = this.loops[name];
     if (!l && this.ctx && this.sfxBus) {
       const src = this.noiseSource(true), filter = this.ctx.createBiquadFilter(), gain = this.ctx.createGain();
@@ -140,10 +142,15 @@ export class GameAudio {
    * The sound of the town around the player, called a few times a second: rain, wind, distant traffic, and birds by day or
    * crickets at night. `traffic` is 0 to 1 for how much traffic is close by.
    */
-  ambient({ rain, night, traffic, wind }: { rain: number; night: number; traffic: number; wind: number }) {
+  ambient({ rain, night, traffic, wind, crowd = 0, siren = 0 }: { rain: number; night: number; traffic: number; wind: number; crowd?: number; siren?: number }) {
     const ctx = this.ctx;
     if (!ctx || !this.on) return;
     const t = ctx.currentTime;
+    // People talking nearby: a murmur that swells and fades, like voices rather than a steady hiss.
+    const c = this.loop("crowd", "bandpass", 650, 1.4);
+    c?.gain.gain.setTargetAtTime(crowd * (0.025 + Math.random() * 0.03), t, 0.15);
+    c?.filter.frequency.setTargetAtTime(500 + Math.random() * 400, t, 0.1);
+    this.siren(siren);
     this.loop("rain", "highpass", 900)?.gain.gain.setTargetAtTime(rain * 0.22, t, 0.4);
     const w = this.loop("wind", "lowpass", 380);
     w?.gain.gain.setTargetAtTime(0.025 + wind * 0.07, t, 0.8);
@@ -195,6 +202,40 @@ export class GameAudio {
     this.tone(70, t, 0.3, "sine", 0.4 * strength + 0.1, 35, this.sfxBus);
     this.noise(t, 0.25, 0.25 * strength + 0.05, 300, this.sfxBus, "lowpass");
     this.noise(t + 0.02, 0.15, 0.12 * strength, 2500, this.sfxBus);
+  }
+
+  /**
+   * A two-tone siren that rises and falls, at `level` 0 (off) to 1 (close by). Made once; only its volume changes.
+   */
+  siren(level: number) {
+    const ctx = this.ctx;
+    if (!ctx || !this.sfxBus) return;
+    if (!this.sirenNodes) {
+      if (level <= 0) return;
+      const o = ctx.createOscillator(), lfo = ctx.createOscillator(), depth = ctx.createGain(), f = ctx.createBiquadFilter(), gain = ctx.createGain();
+      o.type = "triangle"; o.frequency.value = 760;
+      lfo.type = "sine"; lfo.frequency.value = 0.55; depth.gain.value = 260;
+      lfo.connect(depth).connect(o.frequency);
+      f.type = "lowpass"; f.frequency.value = 2400;
+      gain.gain.value = 0;
+      o.connect(f).connect(gain).connect(this.sfxBus);
+      o.start(); lfo.start();
+      this.sirenNodes = { gain };
+    }
+    this.sirenNodes.gain.gain.setTargetAtTime(Math.max(0, Math.min(1, level)) * 0.07, ctx.currentTime, 0.2);
+  }
+
+  /** A soft click for buttons and menus. */
+  ui() {
+    if (!this.ctx || !this.on) return;
+    this.tone(1250, this.ctx.currentTime, 0.04, "sine", 0.05, 900, this.sfxBus);
+  }
+
+  /** A chime for a discovery or reward. */
+  chime() {
+    if (!this.ctx || !this.on) return;
+    const t = this.ctx.currentTime;
+    [0, 4, 7, 12].forEach((n, i) => this.tone(hz(n + 12), t + i * 0.07, 0.35, "sine", 0.08, undefined, this.sfxBus));
   }
 
   /** A car door shutting. */
@@ -251,7 +292,7 @@ export class GameAudio {
     }
     const t = this.ctx.currentTime;
     if (level === null || !this.on) { this.engineGain!.gain.setTargetAtTime(0, t, 0.1); return; }
-    const base = { bike: 70, saloon: 46, suv: 40, bus: 34, truck: 30 }[this.engineType ?? "saloon"];
+    const base = ({ bike: 70, saloon: 46, taxi: 45, police: 50, suv: 40, van: 40, ambulance: 41, bus: 34, truck: 30 } as Record<VehicleType, number>)[this.engineType ?? "saloon"];
     const gears = this.engineType === "bike" ? 5 : 4;
     const inGear = (level * gears) % 1;
     const rpm = level < 0.02 ? 0 : 0.35 + inGear * 0.65;

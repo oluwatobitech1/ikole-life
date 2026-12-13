@@ -1,11 +1,13 @@
 // Graphics levels. No 3D imports: the entry page uses this before the world is downloaded.
-export type Quality = "low" | "medium" | "high";
+export type Quality = "low" | "medium" | "high" | "ultra";
 export type QualityChoice = Quality | "auto";
 
-export const SETTINGS: Record<Quality, { maxDpr: number; shadowMap: number; detail: boolean; sky: boolean }> = {
-  low: { maxDpr: 1, shadowMap: 0, detail: false, sky: false },
-  medium: { maxDpr: 1.5, shadowMap: 1024, detail: true, sky: true },
-  high: { maxDpr: 2, shadowMap: 2048, detail: true, sky: true },
+export const SETTINGS: Record<Quality, { maxDpr: number; shadowMap: number; detail: boolean; sky: boolean; post: boolean }> = {
+  low: { maxDpr: 1, shadowMap: 0, detail: false, sky: false, post: false },
+  medium: { maxDpr: 1.5, shadowMap: 1024, detail: true, sky: true, post: false },
+  high: { maxDpr: 2, shadowMap: 2048, detail: true, sky: true, post: false },
+  /** Strong computers only, never picked automatically: ambient occlusion, glow and anti-aliasing passes as well. */
+  ultra: { maxDpr: 2, shadowMap: 4096, detail: true, sky: true, post: true },
 };
 
 export type Device = { touch: boolean; memoryGb?: number; cores?: number; saveData?: boolean };
@@ -16,7 +18,7 @@ export function detectQuality({ touch, memoryGb, cores, saveData }: Device): Qua
   return (memoryGb ?? 8) >= 8 && (cores ?? 8) >= 8 ? "high" : "medium";
 }
 
-export const lower = (q: Quality): Quality => (q === "high" ? "medium" : "low");
+export const lower = (q: Quality): Quality => (q === "ultra" ? "high" : q === "high" ? "medium" : "low");
 
 export function thisDevice(): Device {
   const n = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
@@ -27,7 +29,7 @@ const KEY = "ikole:quality";
 export function savedChoice(): QualityChoice {
   try {
     const v = localStorage.getItem(KEY);
-    return v === "low" || v === "medium" || v === "high" ? v : "auto";
+    return v === "low" || v === "medium" || v === "high" || v === "ultra" ? v : "auto";
   } catch { return "auto"; }
 }
 export function saveChoice(choice: QualityChoice): void {

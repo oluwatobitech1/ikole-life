@@ -34,6 +34,7 @@ export function PauseMenu(props: {
   controls: ControlSettings; onControls: (s: ControlSettings) => void;
   choice: QualityChoice; auto: Quality; onChoice: (c: QualityChoice) => void;
   onResume: () => void; onRespawn: () => void; onSearch: () => void; onMap: () => void; onTutorial: () => void; onLeave: () => void;
+  onCharacter: () => void; onJournal: () => void;
   extra?: ReactNode;
 }) {
   const [tab, setTab] = useState<Tab>("game");
@@ -68,6 +69,8 @@ export function PauseMenu(props: {
                 ))}
               </fieldset>
               <div className="flex flex-wrap gap-2">
+                <button type="button" className={secondary} onClick={props.onCharacter}>Character</button>
+                <button type="button" className={secondary} onClick={props.onJournal}>Journal</button>
                 <button type="button" className={secondary} onClick={props.onSearch}>Search streets</button>
                 <button type="button" className={secondary} onClick={props.onMap}>Town map</button>
                 <button type="button" className={secondary} onClick={props.onRespawn}>Return to start</button>
@@ -89,6 +92,19 @@ export function PauseMenu(props: {
                   {WEATHERS.map((w) => <button key={w.id} type="button" aria-pressed={e.weather === w.id} onClick={() => setEnv({ weather: w.id })} className={e.weather === w.id ? primary : secondary}>{w.label}</button>)}
                 </div>
               </fieldset>
+              <fieldset>
+                <legend className="mb-1 font-semibold">Traffic</legend>
+                <div className="flex flex-wrap gap-2">
+                  {(["off", "light", "normal", "busy"] as const).map((t) => <button key={t} type="button" aria-pressed={e.traffic === t} onClick={() => setEnv({ traffic: t })} className={e.traffic === t ? primary : secondary}>{t[0].toUpperCase() + t.slice(1)}</button>)}
+                </div>
+              </fieldset>
+              <fieldset>
+                <legend className="mb-1 font-semibold">People on the streets</legend>
+                <div className="flex flex-wrap gap-2">
+                  {(["few", "normal", "many"] as const).map((t) => <button key={t} type="button" aria-pressed={e.people === t} onClick={() => setEnv({ people: t })} className={e.people === t ? primary : secondary}>{t[0].toUpperCase() + t.slice(1)}</button>)}
+                </div>
+              </fieldset>
+              <Toggle label="Police patrols and ambulances in traffic (they follow the rules; ambulances sometimes run with sirens)" checked={e.emergency} onChange={(v) => setEnv({ emergency: v })} />
               <p className="text-sm text-white/65">Ikole is close to the equator, so the sun rises about 06:30 and sets about 18:45 all year. Street lamps and headlights come on after dark.</p>
             </>
           )}
@@ -120,18 +136,21 @@ export function PauseMenu(props: {
               <fieldset>
                 <legend className="mb-1 font-semibold">Graphics quality</legend>
                 <div className="flex flex-wrap gap-2">
-                  {(["auto", "low", "medium", "high"] as const).map((q) => <button key={q} type="button" aria-pressed={props.choice === q} onClick={() => props.onChoice(q)} className={props.choice === q ? primary : secondary}>{q === "auto" ? "Automatic" : q[0].toUpperCase() + q.slice(1)}</button>)}
+                  {(["auto", "low", "medium", "high", "ultra"] as const).map((q) => <button key={q} type="button" aria-pressed={props.choice === q} onClick={() => props.onChoice(q)} className={props.choice === q ? primary : secondary}>{q === "auto" ? "Automatic" : q[0].toUpperCase() + q.slice(1)}</button>)}
                 </div>
               </fieldset>
               {props.choice === "auto" && <p className="text-sm text-white/70">Currently {props.auto}. It steps down by itself if the frame rate drops.</p>}
-              <p className="text-sm text-white/65">Low: no shadows, sky or clouds, fewer people and cars; best for older phones. High: sharper shadows, more lamps lit at night, more traffic.</p>
+              <Toggle label="Show frames per second (to measure how well your device runs it)" checked={e.showFps} onChange={(v) => setEnv({ showFps: v })} />
+              <Toggle label="Minimap turns with the camera" checked={e.rotateMap} onChange={(v) => setEnv({ rotateMap: v })} />
+              <p className="text-sm text-white/65">Low: no shadows, sky or clouds, fewer people and cars; best for older phones. High: sharper shadows, more lamps lit at night. Ultra (strong computers): ambient occlusion, glow and reflections as well.</p>
             </>
           )}
           {tab === "help" && (
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
               {[
-                ["W A S D / arrows", "Walk, or drive: W accelerate, S brake and reverse, A D steer"], ["Shift", "Run (uses stamina)"], ["Space", "Jump; handbrake when driving"],
-                ["E or F", "Get in or out of a vehicle"], ["H", "Horn"], ["C", "Switch first and third person"], ["Mouse", "Look around (click the view first); wheel zooms"],
+                ["W A S D / arrows", "Walk, or drive: W accelerate, S brake and reverse, A D steer"], ["Space", "Jump, or climb over a fence or wall in front; handbrake when driving"],
+                ["E or F", "Get in or out of a vehicle, go into a building, sit down"], ["H", "Horn"], ["Q", "Siren (patrol car or ambulance)"], ["C", "Next camera: third person, shoulder, first person; in a vehicle chase, driver's view, cinematic"],
+                ["Alt", "Walk slowly"], ["Shift (hold)", "Run, then sprint"], ["Z", "Crouch"], ["1 to 8 or B", "Emotes"], ["J / I", "Journal / inventory"], ["T", "Chat (in a multiplayer session)"], ["Mouse", "Look around (click the view first); wheel zooms"],
                 ["R", "Put the camera behind you"], ["M", "Town map"], ["N", "Search streets"], ["Esc or P", "Pause"],
                 ["Touch", "Left pad walks or steers; buttons on the right for jump, run, gas, brake, horn"],
               ].map(([k, v]) => <div key={k} className="contents"><dt className="font-semibold text-harvest">{k}</dt><dd>{v}</dd></div>)}

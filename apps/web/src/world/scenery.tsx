@@ -1,18 +1,51 @@
 "use client";
 import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
-import { CanvasTexture, Color, InstancedMesh, Matrix4, MeshLambertMaterial, SRGBColorSpace } from "three";
+import { useFrame } from "@react-three/fiber";
+import { Environment, Lightformer } from "@react-three/drei";
+import { CanvasTexture, Color, InstancedMesh, Matrix4, MeshLambertMaterial, SRGBColorSpace, type Material, type WebGLProgramParametersWithUniforms } from "three";
+import { env } from "./env";
 import { LANDMARKS, PATCHES, PLACEMENTS, type Kind, type Landmark, type Placement } from "@ikole/shared";
-import { Atmosphere, Clouds, Rain, StreetLamps } from "./atmosphere";
+import { Atmosphere, Clouds, Rain, StreetLamps, WindowLights } from "./atmosphere";
 import { Roads, StreetSigns } from "./streetscape";
 import type { Kit, Model } from "./kit";
 import type { Position } from "./player";
 import { SETTINGS, type Quality } from "./quality";
 
-/** All copies of one model in a single draw call. */
-function Instances({ model, places, low, shadows }: { model: Model; places: Placement[]; low: boolean; shadows: boolean }) {
+/** Wind for plants: the shader bends each tree and tuft by its height, a little out of step with its neighbours. */
+const wind = { uTime: { value: 0 }, uWind: { value: 0.2 } };
+function swaying<T extends Material>(m: T): T {
+  m.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
+    shader.uniforms.uTime = wind.uTime; shader.uniforms.uWind = wind.uWind;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nuniform float uTime;\nuniform float uWind;")
+      .replace("#include <begin_vertex>", `#include <begin_vertex>
+      #ifdef USE_INSTANCING
+        float phase = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23;
+      #else
+        float phase = 0.0;
+      #endif
+      float bend = max(0.0, position.y - 0.6) * uWind;
+      transformed.x += sin(uTime * 1.6 + phase) * bend * 0.07;
+      transformed.z += cos(uTime * 1.3 + phase) * bend * 0.04;`);
+  };
+  m.customProgramCacheKey = () => "sway";
+  return m;
+}
+const SWAYS = new Set(["tree", "palm", "shrub", "grass"]);
+export function Wind() {
+  useFrame(({ clock }) => { wind.uTime.value = clock.elapsedTime; wind.uWind.value = env.wind; });
+  return null;
+}
+
+/**
+ * All copies of one model in one area of town, in a single draw call. Splitting the town into areas means the parts behind
+ * the camera or beyond the fog are not drawn at all.
+ */
+function Instances({ model, places, low, shadows, sway }: { model: Model; places: Placement[]; low: boolean; shadows: boolean; sway: boolean }) {
   const ref = useRef<InstancedMesh>(null);
-  const cheap = useMemo(() => new MeshLambertMaterial({ vertexColors: true }), []);
-  useEffect(() => () => cheap.dispose(), [cheap]);
+  const cheap = useMemo(() => { const m = new MeshLambertMaterial({ vertexColors: true }); return sway ? swaying(m) : m; }, [sway]);
+  const rich = useMemo(() => (sway ? swaying(model.material.clone()) : model.material), [model, sway]);
+  useEffect(() => () => { cheap.dispose(); if (rich !== model.material) rich.dispose(); }, [cheap, rich, model]);
   useLayoutEffect(() => {
     const mesh = ref.current!;
     const m = new Matrix4();
@@ -27,7 +60,35 @@ function Instances({ model, places, low, shadows }: { model: Model; places: Plac
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
   }, [model, places, low]);
-  return <instancedMesh ref={ref} args={[model.geometry, low ? cheap : model.material, places.length]} castShadow={shadows} receiveShadow />;
+  return <instancedMesh ref={ref} args={[model.geometry, low ? cheap : rich, places.length]} castShadow={shadows} receiveShadow />;
+}
+
+const AREA = 200;
+/** The areas of town, each with its models; areas far from the camera are switched off. */
+function Areas({ groups, kit, low, shadows }: { groups: [string, [Kind, Placement[]][]][]; kit: Kit; low: boolean; shadows: boolean }) {
+  const refs = useRef<(import("three").Group | null)[]>([]);
+  useFrame(({ camera }) => {
+    const reach = 300 - env.fog * 120;
+    groups.forEach(([key], i) => {
+      const g = refs.current[i];
+      if (!g) return;
+      const [ax, az] = key.split(",").map(Number);
+      const cx = (ax + 0.5) * AREA, cz = (az + 0.5) * AREA;
+      const dx = Math.max(0, Math.abs(camera.position.x - cx) - AREA / 2), dz = Math.max(0, Math.abs(camera.position.z - cz) - AREA / 2);
+      g.visible = Math.hypot(dx, dz) < reach;
+    });
+  });
+  return (
+    <>
+      {groups.map(([key, kinds], i) => (
+        <group key={key} ref={(g) => { refs.current[i] = g; }}>
+          {kinds.map(([kind, places]) => kit[kind] && (
+            <Instances key={`${kind}-${places.length}`} model={kit[kind]} places={places} low={low} shadows={shadows && kind !== "grass" && kind !== "fence"} sway={SWAYS.has(kind)} />
+          ))}
+        </group>
+      ))}
+    </>
+  );
 }
 
 /** Writes a name on a rounded plate. Returns the texture and its shape, so the label can be sized to its text. */
@@ -124,25 +185,36 @@ function Ground({ shadows, low }: { shadows: boolean; low: boolean }) {
 export function Scenery({ kit, quality, position }: { kit: Kit; quality: Quality; position: RefObject<Position> }) {
   const { detail, shadowMap, sky } = SETTINGS[quality];
   const groups = useMemo(() => {
-    const out = new Map<Kind, Placement[]>();
+    const areas = new Map<string, Map<Kind, Placement[]>>();
     for (const p of PLACEMENTS) {
       if (p.detail && !detail) continue;
-      out.set(p.kind, [...(out.get(p.kind) ?? []), p]);
+      const key = `${Math.floor(p.x / AREA)},${Math.floor(p.z / AREA)}`;
+      const kinds = areas.get(key) ?? areas.set(key, new Map()).get(key)!;
+      kinds.set(p.kind, [...(kinds.get(p.kind) ?? []), p]);
     }
-    return [...out];
+    return [...areas].map(([k, kinds]) => [k, [...kinds]] as [string, [Kind, Placement[]][]]);
   }, [detail]);
   const shadows = shadowMap > 0;
   const low = quality === "low";
+  const rich = quality === "high" || quality === "ultra";
   return (
     <>
       <Atmosphere position={position} shadowMap={shadowMap} sky={sky} detail={detail} />
-      {!low && <Clouds position={position} count={quality === "high" ? 26 : 16} />}
-      <Rain count={low ? 450 : quality === "high" ? 1800 : 1100} />
-      <StreetLamps position={position} lights={low ? 0 : quality === "high" ? 6 : 4} />
+      <Wind />
+      {/* Reflections for cars, glass and wet roads, from a small studio-style environment made here (nothing is downloaded). */}
+      {rich && (
+        <Environment resolution={128} frames={1} environmentIntensity={0.35}>
+          <Lightformer intensity={2} position={[0, 10, 0]} rotation-x={Math.PI / 2} scale={[20, 20, 1]} color="#dcecff" />
+          <Lightformer intensity={0.8} position={[0, 2, -12]} scale={[30, 4, 1]} color="#ffe2b8" />
+          <Lightformer intensity={0.5} position={[12, 2, 0]} rotation-y={-Math.PI / 2} scale={[30, 4, 1]} color="#9fb4d8" />
+        </Environment>
+      )}
+      {!low && <Clouds position={position} count={rich ? 26 : 16} />}
+      <Rain count={low ? 450 : rich ? 1800 : 1100} />
+      <StreetLamps position={position} lights={low ? 0 : rich ? 6 : 4} />
+      <WindowLights />
       <Ground shadows={shadows} low={low} />
-      {groups.map(([kind, places]) => kit[kind] && (
-        <Instances key={`${kind}-${places.length}`} model={kit[kind]} places={places} low={low} shadows={shadows && kind !== "grass" && kind !== "fence"} />
-      ))}
+      <Areas groups={groups} kit={kit} low={low} shadows={shadows} />
       <StreetSigns position={position} />
       <SignText />
       <Labels />

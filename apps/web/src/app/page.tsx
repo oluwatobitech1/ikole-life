@@ -12,6 +12,8 @@ const remember = (id: string | null) => { try { if (id) localStorage.setItem(KEY
 export default function Home() {
   // undefined while we check this device, null when there is no saved choice.
   const [chosen, setChosen] = useState<Character | null | undefined>(undefined);
+  // Read after mounting: browser storage doesn't exist while the page is rendered on the server.
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- one read on arrival, not a render loop
   useEffect(() => { const id = remembered(); setChosen(id ? characterById(id) : null); }, []);
   if (chosen === undefined) return null;
   if (chosen === null) return <CharacterPicker onPlay={(c) => { remember(c.id); setChosen(c); }} />;

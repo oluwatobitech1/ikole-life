@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { CapsuleGeometry, CylinderGeometry, BoxGeometry, SphereGeometry, MeshLambertMaterial, type Group } from "three";
-import { NPCS, npcPosition, type Npc } from "@ikole/shared";
+import { NPCS, npcPosition, type Npc, type Person as RoomPersonSpec } from "@ikole/shared";
 import { applyWalk } from "./animate";
 import { damp, IDLE, pose, turnBetween, type Blend } from "./controls-settings";
 import type { Rig } from "./figure";
@@ -71,8 +71,9 @@ function Townsperson({ npc, movers, spots }: { npc: Npc; movers: RefObject<Mover
     const dt = Math.min(delta, 0.1);
     const s = state.current;
     s.clock += dt;
-    // Is a vehicle bearing down on them? Close and coming this way, or simply very close.
-    s.waiting = !Number.isNaN(s.x) && npc.speed > 0 && movers.current.some((m) => {
+    // Is a vehicle bearing down on them? Close and coming this way, or simply very close. (Not mid-crossing: they carry on.)
+    const before = npcPosition(npc, performance.now() / 1000 - s.waited);
+    s.waiting = !Number.isNaN(s.x) && (npc.speed > 0 || npc.path !== undefined) && before.pausable && movers.current.some((m) => {
       const dx = s.x - m.x, dz = s.z - m.z, d = Math.hypot(dx, dz);
       if (d < 3.2 && Math.abs(m.speed) > 0.5) return true;
       return d < 11 && Math.abs(m.speed) > 1 && (Math.sin(m.heading) * dx + Math.cos(m.heading) * dz) * Math.sign(m.speed) > d * 0.6;
@@ -84,9 +85,19 @@ function Townsperson({ npc, movers, spots }: { npc: Npc; movers: RefObject<Mover
     s.facing = Number.isNaN(s.facing) ? p.facing : s.facing + turnBetween(s.facing, p.facing) * Math.min(1, dt * 6);
     s.stride += moved * 3.2;
     s.blend = { move: damp(s.blend.move, p.walking && !s.waiting ? 1 : 0, 8, dt), run: 0 };
-    applyWalk(rig.current, pose(s.blend, s.stride, s.clock));
-    spots.set(npc.id, { x: p.x, z: p.z });
-    if (outer.current) { outer.current.position.set(p.x, 0, p.z); outer.current.rotation.y = s.facing; }
+    const r = rig.current;
+    applyWalk(r, pose(s.blend, s.stride, s.clock));
+    // Standing about: chatting with gestures, on the phone, looking around, or waving to someone now and then.
+    const still = 1 - s.blend.move;
+    if (still > 0.5) {
+      const c = s.clock;
+      if (npc.idle === "talk") { const g = Math.max(0, Math.sin(c * 1.7)) * 0.7; if (r.arms[1]) r.arms[1].rotation.x = -0.4 - g; if (r.arms[0]) r.arms[0].rotation.x = -0.2 * Math.max(0, Math.sin(c * 1.1 + 1)); }
+      else if (npc.idle === "phone") { if (r.arms[1]) { r.arms[1].rotation.x = -2.3; r.arms[1].rotation.z = 0.5; } }
+      else if (npc.idle === "wave" && Math.sin(c * 0.4) > 0.85) { if (r.arms[1]) { r.arms[1].rotation.x = -2.7; r.arms[1].rotation.z = 0.3 + Math.sin(c * 9) * 0.25; } }
+      if (r.body && (npc.idle === "look" || npc.idle === "talk")) r.body.rotation.y = Math.sin(c * 0.5) * 0.35;
+    }
+    if (p.visible) spots.set(npc.id, { x: p.x, z: p.z }); else spots.delete(npc.id);
+    if (outer.current) { outer.current.visible = p.visible; outer.current.position.set(p.x, 0, p.z); outer.current.rotation.y = s.facing; }
   });
   return <group ref={outer}><SimpleFigure look={npc} rig={rig} /></group>;
 }
@@ -111,4 +122,12 @@ export function People({ position, limit, crowd, movers }: { position: RefObject
     return () => clearInterval(id);
   }, [position, limit]);
   return <>{near.map((id) => <Townsperson key={id} npc={NPCS[id]} movers={movers} spots={spots} />)}</>;
+}
+
+/** Someone at work indoors, such as the person behind a shop counter. They breathe and shift their weight. */
+export function RoomPerson({ person, origin }: { person: RoomPersonSpec; origin: { x: number; z: number } }) {
+  const rig = useRef<Rig>(newRig());
+  const look = useMemo<Look>(() => ({ skin: person.skin, hair: "short", hairColor: person.hair, outfit: person.outfit, outfitStyle: "tunic", accessory: "none" }), [person]);
+  useFrame(({ clock }) => { applyWalk(rig.current, pose(IDLE, 0, clock.elapsedTime + person.x)); });
+  return <group position={[origin.x + person.x, 0, origin.z + person.z]} rotation={[0, person.facing, 0]}><SimpleFigure look={look} rig={rig} /></group>;
 }

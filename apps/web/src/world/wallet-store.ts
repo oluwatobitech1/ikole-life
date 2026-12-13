@@ -13,6 +13,8 @@ const save = (w: Wallet) => { try { localStorage.setItem(KEY, JSON.stringify(w))
 export function useWallet() {
   const [wallet, setWallet] = useState<Wallet>(newWallet);
   const current = useRef(wallet);
+  // Loaded after mounting, because browser storage doesn't exist during server rendering.
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- one read on arrival, not a render loop
   useEffect(() => { const w = load(); current.current = w; setWallet(w); }, []);
   const apply = useCallback((change: (w: Wallet) => Result): Result => {
     const r = change(current.current);

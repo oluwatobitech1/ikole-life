@@ -4,26 +4,44 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import {
-  CanvasTexture, CircleGeometry, Color, CylinderGeometry, DoubleSide, InstancedMesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial,
-  Object3D, SRGBColorSpace,
+  BufferGeometry, CanvasTexture, CircleGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, InstancedMesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial,
+  Object3D, RingGeometry, SRGBColorSpace,
 } from "three";
-import { JUNCTIONS, NODES, ROADS, STREETS, type StreetRecord } from "@ikole/shared";
+import { CAR_PARKS, JUNCTIONS, NODES, ROADS, ROUNDABOUTS, STREETS, type Road, type StreetRecord } from "@ikole/shared";
 import { env } from "./env";
 import type { Position } from "./player";
-import { bandGeometry, crossingGeometry, dashGeometry, roadGeometry } from "./roads";
+import { bandGeometry, crossingGeometry, dashGeometry, distToSegment, roadGeometry } from "./roads";
 
 const MAIN = ROADS.filter((r) => r.width >= 6);
 const SIDE = ROADS.filter((r) => r.width < 6);
+// Lines and pavements stop at a roundabout's outer edge; the ring is drawn on its own.
+const HOLES = ROUNDABOUTS.map((r) => ({ x: r.x, z: r.z, r: r.outer + 0.4 }));
+// Where two main roads overlap (forks and junctions), one road's edge lines and pavement stop on the other's tarmac.
+const CELL = 24;
+const SEGS = new Map<string, { a: number[]; b: number[]; half: number; road: Road }[]>();
+for (const road of MAIN) for (let i = 0; i + 1 < road.points.length; i++) {
+  const a = road.points[i], b = road.points[i + 1], reach = road.width / 2 + 1;
+  for (let cx = Math.floor((Math.min(a[0], b[0]) - reach) / CELL); cx <= Math.floor((Math.max(a[0], b[0]) + reach) / CELL); cx++)
+    for (let cz = Math.floor((Math.min(a[1], b[1]) - reach) / CELL); cz <= Math.floor((Math.max(a[1], b[1]) + reach) / CELL); cz++) {
+      const k = `${cx},${cz}`;
+      if (!SEGS.has(k)) SEGS.set(k, []);
+      SEGS.get(k)!.push({ a, b, half: road.width / 2, road });
+    }
+}
+const onOtherRoad = (x: number, z: number, road: Road) =>
+  (SEGS.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) ?? []).some((s) => s.road !== road && distToSegment(x, z, s.a, s.b) < s.half - 0.1);
 
 /** Tarmac, laterite side streets, pavements and paint. Roads darken and shine when wet. */
 export function Roads({ shadows, low }: { shadows: boolean; low: boolean }) {
   const geo = useMemo(() => ({
     main: roadGeometry(MAIN),
     side: roadGeometry(SIDE),
-    pavement: bandGeometry(MAIN, (r) => r.width / 2, (r) => r.width / 2 + 2.1),
-    centre: dashGeometry(MAIN, 3, 4, 0.16),
-    edges: bandGeometry(MAIN, (r) => r.width / 2 - 0.45, (r) => r.width / 2 - 0.3),
-    crossings: crossingGeometry(JUNCTIONS.map((j) => ({
+    pavement: bandGeometry(MAIN, (r) => r.width / 2, (r) => r.width / 2 + 2.1, HOLES, onOtherRoad),
+    centre: dashGeometry(MAIN, 3, 4, 0.16, 0, 6, HOLES),
+    edges: bandGeometry(MAIN, (r) => r.width / 2 - 0.45, (r) => r.width / 2 - 0.3, HOLES, onOtherRoad),
+    rings: (() => { const g = ROUNDABOUTS.map((r) => new RingGeometry(r.island - 0.5, r.outer, 40, 1).rotateX(-Math.PI / 2).translate(r.x, 0, r.z)); return g[0] ?? new BufferGeometry(); })(),
+    bays: bayLines(),
+    crossings: crossingGeometry(JUNCTIONS.filter((j) => !HOLES.some((h) => Math.hypot(h.x - j.x, h.z - j.z) < h.r)).map((j) => ({
       x: j.x, z: j.z, width: 9,
       dirs: NODES[j.node].links.map((l) => { const o = NODES[l.to], d = Math.hypot(o.x - j.x, o.z - j.z) || 1; return { d: [(o.x - j.x) / d, (o.z - j.z) / d] as [number, number], width: l.width }; }),
     }))),
@@ -55,8 +73,38 @@ export function Roads({ shadows, low }: { shadows: boolean; low: boolean }) {
       <mesh geometry={geo.centre} material={mat.yellow} position={[0, 0.075, 0]} />
       <mesh geometry={geo.edges} material={mat.paint} position={[0, 0.075, 0]} />
       <mesh geometry={geo.crossings} material={mat.paint} position={[0, 0.078, 0]} />
+      <mesh geometry={geo.rings} material={mat.tarmac} position={[0, 0.065, 0]} receiveShadow={shadows} />
+      <mesh geometry={geo.bays} material={mat.paint} position={[0, 0.035, 0]} />
+      {ROUNDABOUTS.map((r) => (
+        <group key={`${r.x},${r.z}`} position={[r.x, 0, r.z]}>
+          <mesh position={[0, 0.15, 0]} receiveShadow={shadows}><cylinderGeometry args={[r.island, r.island + 0.15, 0.3, 40]} /><meshLambertMaterial color="#d8d2c4" /></mesh>
+          <mesh position={[0, 0.31, 0]} receiveShadow={shadows}><cylinderGeometry args={[r.island - 0.3, r.island - 0.3, 0.04, 40]} /><meshLambertMaterial color="#5f8f3f" /></mesh>
+          {/* Chevrons on the kerb, every eighth of the way round. */}
+          {Array.from({ length: 8 }, (_, i) => <mesh key={i} position={[Math.cos(i * 0.785) * (r.island + 0.1), 0.2, Math.sin(i * 0.785) * (r.island + 0.1)]} rotation={[0, -i * 0.785, 0]}><boxGeometry args={[0.08, 0.3, 0.8]} /><meshLambertMaterial color={i % 2 ? "#111" : "#f2f2f2"} /></mesh>)}
+        </group>
+      ))}
     </>
   );
+}
+
+/** White lines between the bays of each car park. */
+function bayLines(): BufferGeometry {
+  const pos: number[] = [], idx: number[] = [];
+  const quad = (x0: number, z0: number, x1: number, z1: number) => {
+    const b = pos.length / 3;
+    pos.push(x0, 0, z0, x1, 0, z0, x1, 0, z1, x0, 0, z1);
+    idx.push(b, b + 2, b + 1, b, b + 3, b + 2);
+  };
+  for (const lot of CAR_PARKS) {
+    const back = lot.z - lot.d / 2 + 0.6, front = back + 5.2;
+    for (let i = 0; i <= 7; i++) { const x = lot.x - 10.5 + i * 3; quad(x - 0.06, back, x + 0.06, front); }
+    quad(lot.x - 10.5, front - 0.06, lot.x + 10.5, front + 0.06);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute("position", new Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
 }
 
 // ---- Signs where side streets meet the main roads ----

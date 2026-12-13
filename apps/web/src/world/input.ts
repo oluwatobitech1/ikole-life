@@ -12,11 +12,12 @@ export type Input = {
   walked: number; looked: number;
 };
 
-const MOVE_KEYS = ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight", "KeyQ", "KeyE", "KeyR", "KeyF", "Space", "KeyH", "KeyC"];
+const MOVE_KEYS = ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight", "AltLeft", "AltRight", "KeyQ", "KeyE", "KeyR", "KeyF", "Space", "KeyH", "KeyC", "KeyZ",
+  "Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8"];
 /** Keys that do one thing per press: holding them down must not repeat it. */
-const ONE_SHOT = ["KeyE", "KeyF", "KeyR", "KeyC", "Space"];
-/** Keys handled by the interface rather than the game loop: map, search, pause, fullscreen. */
-const UI_KEYS = ["KeyM", "KeyN", "KeyP", "KeyL"];
+const ONE_SHOT = ["KeyE", "KeyF", "KeyR", "KeyC", "Space", "KeyZ", "KeyQ", "Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8"];
+/** Keys handled by the interface rather than the game loop: map, search, pause, fullscreen, emote wheel, inventory, journal. */
+const UI_KEYS = ["KeyM", "KeyN", "KeyP", "KeyL", "KeyB", "KeyI", "KeyJ", "KeyT"];
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 
 /** What the player is pressing. Kept in a ref: it changes far more often than React should render. */
@@ -46,7 +47,8 @@ export function useInput(paused: boolean, onEscape: () => void, settings: Contro
         e.preventDefault(); onUiKey?.(e.code); return;
       }
       // Physical key positions, so other keyboard layouts work too.
-      if (paused || !MOVE_KEYS.includes(e.code) || e.ctrlKey || e.altKey) return;
+      if (paused || !MOVE_KEYS.includes(e.code) || e.ctrlKey) return;
+      if (e.code.startsWith("Alt")) e.preventDefault();
       // Leave Tab and typing alone, and don't fight a focused form control.
       if ((e.target as HTMLElement | null)?.closest?.("select, input, textarea, button")) return;
       e.preventDefault();
@@ -128,5 +130,8 @@ export function movement({ keys, stick }: Input) {
   const held = (...codes: string[]) => (codes.some((c) => keys.has(c)) ? 1 : 0);
   const right = held("KeyD", "ArrowRight") - held("KeyA", "ArrowLeft") + stick.x;
   const forward = held("KeyW", "ArrowUp") - held("KeyS", "ArrowDown") - stick.y;
-  return { right, forward, run: held("ShiftLeft", "ShiftRight") === 1 || Math.hypot(stick.x, stick.y) > 0.95 };
+  const push = Math.hypot(stick.x, stick.y);
+  // The pad sets the pace by how far it is pushed: a little is a stroll, the edge is a run.
+  const slow = held("AltLeft", "AltRight") === 1 || (push > 0.05 && push < 0.5);
+  return { right, forward, run: held("ShiftLeft", "ShiftRight") === 1 || push > 0.95, slow };
 }

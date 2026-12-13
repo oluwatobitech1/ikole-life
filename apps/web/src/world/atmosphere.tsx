@@ -147,7 +147,7 @@ export function Rain({ count }: { count: number }) {
   useFrame((_, delta) => {
     const r = mesh.current;
     if (!r) return;
-    const visible = env.rain > 0.02;
+    const visible = env.rain > 0.02 && !env.indoors;
     r.visible = visible;
     if (!visible) return;
     const dt = Math.min(delta, 0.1);
@@ -157,7 +157,9 @@ export function Rain({ count }: { count: number }) {
     for (let i = 0; i < n; i++) {
       drops[i * 3 + 1] -= dt * 22;
       if (drops[i * 3 + 1] < -2) drops[i * 3 + 1] += 30;
-      m.makeTranslation(cx + drops[i * 3], Math.max(0.3, cy - 6 + drops[i * 3 + 1]), cz + drops[i * 3 + 2]);
+      // Streaks lean and drift with the wind.
+      const y = drops[i * 3 + 1];
+      m.makeRotationZ(-env.wind * 0.5).setPosition(cx + drops[i * 3] + env.wind * (30 - y) * 0.25, Math.max(0.3, cy - 6 + y), cz + drops[i * 3 + 2]);
       r.setMatrixAt(i, m);
     }
     r.instanceMatrix.needsUpdate = true;
@@ -233,4 +235,51 @@ export function Headlight({ fleet, driven }: { fleet: RefObject<VehicleState[]>;
     light.intensity = env.night * 60;
   });
   return <><primitive object={light} /><primitive object={target} /></>;
+}
+
+// ---- Lit windows after dark: one instanced mesh for every window in town that has a light on ----
+import { WINDOWS as WINDOW_SPOTS } from "@ikole/shared";
+const LIT = (() => {
+  const out: { x: number; y: number; z: number; w: number; h: number; turn: number; warm: number }[] = [];
+  let seed = 99;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (const p of PLACEMENTS) {
+    const spots = WINDOW_SPOTS[p.kind];
+    if (!spots) continue;
+    const a = ((p.turn ?? 0) * Math.PI) / 2, c = Math.cos(a), s = Math.sin(a);
+    for (const [x, y, z, w, h, side] of spots) {
+      if (rand() > 0.58) continue; // not every room has a light on
+      // The model is turned by `turn` quarter turns about y; so are its windows and the way they face.
+      const nx = [0, 1, 0, -1][side], nz = [1, 0, -1, 0][side];
+      const wx = x + nx * 0.09, wz = z + nz * 0.09;
+      out.push({ x: p.x + wx * c + wz * s, y, z: p.z - wx * s + wz * c, w, h, turn: a + [0, Math.PI / 2, Math.PI, -Math.PI / 2][side], warm: rand() });
+    }
+  }
+  return out;
+})();
+export function WindowLights() {
+  const mesh = useRef<InstancedMesh>(null);
+  const geometry = useMemo(() => new BoxGeometry(1, 1, 0.02), []);
+  const material = useMemo(() => new MeshBasicMaterial({ color: "#ffffff", toneMapped: false }), []);
+  useEffect(() => () => { geometry.dispose(); material.dispose(); }, [geometry, material]);
+  useLayoutEffect(() => {
+    const m = mesh.current!;
+    const o = new Object3D(), col = new Color();
+    LIT.forEach((l, i) => {
+      o.position.set(l.x, l.y, l.z); o.rotation.set(0, l.turn, 0); o.scale.set(l.w * 0.92, l.h * 0.92, 1); o.updateMatrix();
+      m.setMatrixAt(i, o.matrix);
+      // Warm bulbs mostly, a few cool fluorescent tubes and a few televisions.
+      m.setColorAt(i, col.set(l.warm < 0.65 ? "#ffcf7d" : l.warm < 0.9 ? "#f4f1de" : "#9ec9ff"));
+    });
+    m.instanceMatrix.needsUpdate = true;
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    m.computeBoundingSphere();
+  }, []);
+  useFrame(() => {
+    const m = mesh.current;
+    if (!m) return;
+    m.visible = env.night > 0.15;
+    material.color.setScalar(Math.min(1, env.night * 1.2));
+  });
+  return <instancedMesh ref={mesh} args={[geometry, material, LIT.length]} />;
 }

@@ -12,6 +12,7 @@ export function QualitySelect({ value, onChange }: { value: QualityChoice; onCha
         <option value="low">Low (older phones, saves battery)</option>
         <option value="medium">Medium</option>
         <option value="high">High</option>
+        <option value="ultra">Ultra (strong computers)</option>
       </select>
     </div>
   );
