@@ -11,6 +11,11 @@ Every asset in the 3D prototype, with its source and licence. Update this when a
 | Sky | `Sky` from `@react-three/drei` (MIT) | Library shader, no image files | Keep |
 | Layout | `packages/shared/src/town.ts` | Roads and named places laid out from screenshots of an online map supplied by the project owner (Dec 2026), at about 1/5 scale; map imagery not copied. Houses, shops, side streets, market, school, church, mosque and shop names are invented. | **Placeholder**: verify and replace invented parts |
 | Place labels | `apps/web/src/world/scenery.tsx` | Drawn in code on a canvas | Keep |
+| Vehicles: saloon, SUV, minibus, lorry, motorcycle | `apps/web/src/world/vehicle-models.tsx` | Original generic designs built in code from extruded outlines and simple shapes. No real makes, models, logos or liveries. Number plates are invented text. | Original; could be replaced by better models later |
+| Street signs, stop signs, road markings, pavements | `apps/web/src/world/streetscape.tsx` | Drawn in code (canvas text, flat geometry) | Original |
+| Sky, clouds, rain, stars, lamp glow | `apps/web/src/world/atmosphere.tsx` | Code: canvas-drawn cloud puffs, instanced streaks; `Sky` and `Stars` from `@react-three/drei` (MIT) | Original / MIT |
+| All sound (music, engines, horn, skids, impacts, doors, footsteps, rain, wind, birds, crickets, traffic) | `apps/web/src/world/audio.ts` | Generated live with the Web Audio API. No recordings or third-party sounds. | Original |
+| HUD icons | `apps/web/src/world/hud.tsx`, `title-screen.tsx` | Simple SVG paths drawn for this project | Original |
 
 The only texture is the sign text, drawn on a canvas in code. No image files, audio or fonts are used by the world. Libraries: three, @react-three/fiber, @react-three/drei, meshoptimizer (all MIT).
 

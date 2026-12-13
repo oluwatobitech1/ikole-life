@@ -64,3 +64,35 @@ Keyboard users can walk, but a screen reader user gets only the canvas label.
 **Comfort.** The camera follows with smoothing (Steady camera, on by default), eases in and out near walls, never rolls, and R recentres slowly (slower still with `prefers-reduced-motion`). Settings (turn speed 0.4 to 2x, invert Y, steady camera, pad side) live in `localStorage` under `ikole:controls` and are validated on load. A short tutorial runs on first visit (`ikole:tutorial`); replay it from the in-world menu or Settings.
 
 **Not yet done.** Arrow-key camera turning, a gamepad, and a non-touch alternative to the pad for screen-reader users.
+
+## Ikole 3D upgrade (December 2026)
+
+The build was broken by a half-finished refactor (interiors, an older car model). Those files are in
+`archive/unfinished-interiors` with a note on what they need. Everything below builds and is covered by `pnpm test`.
+
+### Pieces added
+| File | Job |
+|---|---|
+| `packages/shared/src/streets.ts` | Street database: every road and every directory name, with neighbourhood, geometry, connections, nearby landmarks and verification status. `streetAt()` for the HUD, `searchStreets()` for search |
+| `packages/shared/src/vehicles.ts` | Five vehicle types; bicycle-model steering (turning circle from wheelbase), eased wheel, pedals, handbrake, collisions along the whole body, exit points |
+| `packages/shared/src/traffic.ts` | Mixed traffic; stops at lights, keeps gaps sized to vehicle length, stops for the player, the player's vehicle and people |
+| `world/player.tsx` | Walk, run (stamina), jump, enter and exit with a short walk to the door, driving, cameras (third person, first person, chase, driver's seat) with smooth transitions |
+| `world/vehicle-models.tsx` | Original vehicle models from extruded side profiles; wheel spin and steer, spring suspension (pitch and roll), motorcycle lean, brake lights |
+| `world/atmosphere.tsx` | Day/night (sun and moon), sky, stars, fog, clouds, rain, street lamps with a small pool of real lights, the headlight beam |
+| `world/streetscape.tsx` | Tarmac and laterite roads that darken and shine when wet, pavements, centre and edge lines, zebra crossings, stop signs and street-name signs |
+| `world/people.tsx` | Townspeople on pavements; they stop and wait when a vehicle comes at them, and are solid to vehicles |
+| `world/hud.tsx`, `minimap.tsx`, `search-panel.tsx`, `pause-menu.tsx`, `title-screen.tsx`, `touch-controls.tsx` | HUD, minimap and town map, Street Discovery, pause menu (modes, time and weather, sound, controls, graphics, keys), title screen with modes, touch pedals |
+| `world/env.ts`, `live.ts`, `audio.ts` | Time and weather state, what the HUD reads from the game loop, generated sound (engines per vehicle type, horn, skids, impacts, doors, rain, wind, birds, crickets, traffic hum) |
+
+### Performance choices
+Buildings stay one instanced draw call per kind. Vehicles and street-name signs beyond about 110–175 m are not drawn;
+people are drawn only within 85 m, and how many depends on quality. Street lamps are one instanced mesh; only 4 (medium)
+or 6 (high) real lights move to the lamps nearest the player, and lights are never added or removed at run time (that
+would recompile every material). One headlight beam follows the driven vehicle instead of one per vehicle. Rain is one
+instanced mesh around the camera. Low quality drops shadows, sky, clouds, stars, lamp lights and the headlight beam, and
+uses fewer cars and people. Measured with software rendering at 1280×720: about 330–460 draw calls and 120–310k triangles.
+
+### Not done yet
+Real building models and textures (the kit is still placeholder geometry), level-of-detail models for vehicles, sidewalks
+on side streets, bridges (none verified), real phone testing, gamepad support. Character animation is procedural (a
+jointed figure with blended idle/walk/run/jump poses), not motion-captured clips.
