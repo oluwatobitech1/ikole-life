@@ -25,7 +25,7 @@ export const CONTACTS: Contact[] = [
   { id: "chief-ojo", name: "Chief Ojo" },
 ];
 
-export type Tx = { kind: "send" | "buy" | "eat"; text: string; amount: number; at: number };
+export type Tx = { kind: "send" | "buy" | "eat" | "pay" | "reward"; text: string; amount: number; at: number };
 export type Wallet = { balance: number; bag: Record<string, number>; history: Tx[] };
 export type Result = { ok: true; wallet: Wallet; message: string } | { ok: false; error: string };
 
@@ -71,6 +71,18 @@ export function eatFood(w: Wallet, foodId: string, now: number): Result {
   return { ok: true, wallet: { ...w, bag, history: log(w, { kind: "eat", text: `Ate ${item.name}`, amount: 0, at: now }) }, message: `You ate ${item.name}.` };
 }
 
+/** Pays for a service, such as a vehicle repair. */
+export function payFor(w: Wallet, amount: number, text: string, now: number): Result {
+  if (!Number.isInteger(amount) || amount <= 0) return { ok: false, error: "That price isn't valid." };
+  if (amount > w.balance) return { ok: false, error: `That costs ${formatNaira(amount)}. You don't have enough.` };
+  return { ok: true, wallet: { ...w, balance: w.balance - amount, history: log(w, { kind: "pay", text: text.slice(0, 80), amount, at: now }) }, message: `Paid ${formatNaira(amount)}: ${text}.` };
+}
+/** Game money earned for exploring (discovering streets, finishing challenges). Never real money. */
+export function reward(w: Wallet, amount: number, text: string, now: number): Result {
+  if (!Number.isInteger(amount) || amount <= 0 || amount > 100_000) return { ok: false, error: "That reward isn't valid." };
+  return { ok: true, wallet: { ...w, balance: w.balance + amount, history: log(w, { kind: "reward", text: text.slice(0, 80), amount, at: now }) }, message: `+${formatNaira(amount)}: ${text}` };
+}
+
 /** Turns whatever was saved on the device back into a valid wallet, so edited or damaged data can't break the game. */
 export function sanitiseWallet(raw: unknown): Wallet {
   if (typeof raw !== "object" || raw === null) return newWallet();
@@ -84,7 +96,7 @@ export function sanitiseWallet(raw: unknown): Wallet {
     const x = t as Record<string, unknown>;
     const kind = x?.kind, text = x?.text;
     const amount = whole(x?.amount, 1_000_000_000_000), at = whole(x?.at, 8.64e15);
-    return (kind === "send" || kind === "buy" || kind === "eat") && typeof text === "string" && amount !== null && at !== null
+    return (kind === "send" || kind === "buy" || kind === "eat" || kind === "pay" || kind === "reward") && typeof text === "string" && amount !== null && at !== null
       ? [{ kind, text: text.slice(0, 80), amount, at }] : [];
   }).slice(0, HISTORY_LIMIT) : [];
   return { balance, bag, history };

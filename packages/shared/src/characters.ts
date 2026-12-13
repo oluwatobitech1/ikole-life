@@ -1,8 +1,20 @@
 // The characters a player can pick. Each has a portrait for the picker and a look for the person walking in the town.
 import type { Avatar } from "./index";
 
-/** An avatar whose colours can be any hex value, not just the listed choices. */
-export type Look = Omit<Avatar, "skin" | "hairColor" | "outfit"> & { skin: string; hairColor: string; outfit: string };
+/**
+ * How a character looks in the 3D town. It extends the signed-in avatar (whose fixed lists are checked by the security
+ * rules) with extra styles that only guests' locally saved characters use. Every value maps to a built-in shape or colour.
+ */
+export type Look = Omit<Avatar, "skin" | "hairColor" | "outfit" | "hair" | "outfitStyle" | "accessory"> & {
+  skin: string; hairColor: string; outfit: string;
+  hair: Avatar["hair"] | "cornrows" | "locs" | "bun" | "lowcut";
+  outfitStyle: Avatar["outfitStyle"] | "agbada" | "kaftan" | "polo";
+  accessory: Avatar["accessory"] | "fila" | "beads" | "watch";
+  pattern?: "plain" | "ankara" | "stripes";
+  trousers?: string;
+  shoes?: "sneakers" | "sandals" | "boots";
+  shoeColour?: string;
+};
 export type Build = "male" | "female";
 export type Character = { id: string; name: string; build: Build; portrait: string; look: Look };
 

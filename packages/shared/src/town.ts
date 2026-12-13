@@ -125,7 +125,7 @@ function remember(p: Placement) {
 function nearby(x: number, z: number): Placement[] {
   const i = Math.floor(x / CELL), j = Math.floor(z / CELL);
   const out: Placement[] = [];
-  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) out.push(...(grid.get(cellKey(i + a, j + b)) ?? []));
+  for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) out.push(...(grid.get(cellKey(i + a, j + b)) ?? []));
   return out;
 }
 
@@ -149,13 +149,43 @@ function roadClearance(x: number, z: number): number {
   return best;
 }
 
-/** Can this be put here: inside the town, off the roads, and with a walkable gap to what is already there. */
+/** Distance from a point to the nearest road edge, counting the pavement beside main roads as part of the road. */
+function edgeClearance(x: number, z: number): number {
+  let best = Infinity;
+  for (const road of ROADS) {
+    const edge = road.width / 2 + (road.width >= 6 ? 2.1 : 0);
+    for (let i = 0; i + 1 < road.points.length; i++) {
+      const d = distanceToSegment(x, z, road.points[i], road.points[i + 1]) - edge;
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
+/** Areas kept free of buildings: car parks, the roundabout. */
+const reserved: { x: number; z: number; w: number; d: number }[] = [];
+const inReserved = (x: number, z: number, hw: number, hd: number) => reserved.some((r) => Math.abs(r.x - x) < r.w / 2 + hw && Math.abs(r.z - z) < r.d / 2 + hd);
+
+/** Can this be put here: inside the town, clear of roads and pavements, and with a walkable gap to what is already there. */
 function fits(p: Placement, gap = 3): boolean {
   const size = footprint(p);
   if (!size) return true;
   if (!inside(p.x, p.z, 8)) return false;
-  const reach = Math.hypot(size[0], size[1]) / 2;
-  if (roadClearance(p.x, p.z) < reach + 1) return false;
+  const [hw, hd] = [size[0] / 2, size[1] / 2];
+  if (inReserved(p.x, p.z, hw, hd)) return false;
+  // Small things (lamps, trees, benches, tanks) may stand on a pavement, just not in the road.
+  const small = Math.max(size[0], size[1]) < 2.5;
+  if (small && roadClearance(p.x, p.z) < Math.hypot(size[0], size[1]) / 2 + 0.2) return false;
+  if (small) return nearby(p.x, p.z).every((o) => {
+    const other = footprint(o);
+    if (!other) return true;
+    return Math.abs(p.x - o.x) >= (size[0] + other[0]) / 2 + gap || Math.abs(p.z - o.z) >= (size[1] + other[1]) / 2 + gap;
+  });
+  // The outline itself must stay off roads and pavements: corners, edge midpoints and points along long sides.
+  const steps = Math.max(2, Math.ceil(Math.max(size[0], size[1]) / 4));
+  for (let a = 0; a <= steps; a++) for (const [sx, sz] of [[-1 + (2 * a) / steps, -1], [-1 + (2 * a) / steps, 1], [-1, -1 + (2 * a) / steps], [1, -1 + (2 * a) / steps]]) {
+    if (edgeClearance(p.x + sx * hw, p.z + sz * hd) < 1) return false;
+  }
   return nearby(p.x, p.z).every((o) => {
     const other = footprint(o);
     if (!other) return true;
@@ -168,6 +198,21 @@ function add(p: Placement, gap = 3): boolean {
   placements.push(p);
   remember(p);
   return true;
+}
+
+/** Tries a spot and, if it is taken, spots around it in a widening spiral. Returns the placement used, or null. */
+function addNear(p: Placement, gap = 3, reach = 60): Placement | null {
+  for (let r = 0; r <= reach; r += 4) {
+    const n = r === 0 ? 1 : Math.ceil((2 * Math.PI * r) / 6);
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      for (const turn of [p.turn ?? 0, ((p.turn ?? 0) + 1) % 4, ((p.turn ?? 0) + 3) % 4] as Placement["turn"][]) {
+        const q = { ...p, x: Math.round(p.x + Math.cos(a) * r), z: Math.round(p.z + Math.sin(a) * r), turn };
+        if (add(q, gap)) return q;
+      }
+    }
+  }
+  return null;
 }
 
 /** Four posts and a roof: the posts are the only solid part. */
@@ -223,8 +268,8 @@ function name(label: string, x: number, z: number, height = 6, major = false) {
 {
   // FFC Eatery, west of the town centre on the west road.
   const [x, z] = m(190, 548);
-  place("shop", x, z, 0, "#ffd9a8");
-  name("FFC Eatery", x, z, 5, true);
+  place("restaurant", x, z, 0, "#fff1dc");
+  name("FFC Eatery", x, z, 6, true);
 }
 // Odo Ara has no building of its own on the map: it is an area in the north, so only a name is placed.
 {
@@ -240,6 +285,40 @@ function name(label: string, x: number, z: number, height = 6, major = false) {
   place("bench", x - 8, z + 3); place("bench", x + 10, z + 3);
   name("Market (placeholder)", x + 2, z - 6, 6, true);
 }
+// ---- A roundabout where the Itapaji–Ikole Road meets the main road (a design choice for the game, not a surveyed feature) ----
+export type Roundabout = { x: number; z: number; island: number; outer: number };
+export const ROUNDABOUTS: Roundabout[] = (() => {
+  const [x, z] = m(500, 460);
+  reserved.push({ x, z, w: 32, d: 32 });
+  // A palm in the middle of the planted island.
+  placements.push({ kind: "palm", x: x + 0.5, z: z - 0.5 });
+  return [{ x, z, island: 5.5, outer: 13 }];
+})();
+
+// ---- Car parks beside busy places, with marked bays ----
+export type CarPark = { x: number; z: number; w: number; d: number; name: string; bays: { x: number; z: number; heading: number }[] };
+export const CAR_PARKS: CarPark[] = [];
+{
+  const wanted: [string, number, number][] = [["Market car park", 372, 600], ["Secretariat car park", 236, 432], ["Medical Centre car park", 650, 330]];
+  for (const [label, px, py] of wanted) {
+    const [cx, cz] = m(px, py);
+    // The first nearby spot that is clear of roads and of the places already laid out.
+    let spot: CarPark | null = null;
+    for (let r = 0; r <= 40 && !spot; r += 4) for (let k = 0; k < 12 && !spot; k++) {
+      const x = cx + Math.cos(k * 0.52) * r, z = cz + Math.sin(k * 0.52) * r, w = 26, d = 14;
+      const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0], [0, -1], [0, 1]].map(([a, b]) => edgeClearance(x + (a * w) / 2, z + (b * d) / 2));
+      if (corners.some((c) => c < 0.5) || inReserved(x, z, w / 2, d / 2) || blocked(x, z, 13)) continue;
+      // Bays along the back, 3 m apart; cars are reversed in, facing out into the car park (+z), so they can drive straight off.
+      const bays = Array.from({ length: 7 }, (_, i) => ({ x: x - 9 + i * 3, z: z - 2.5, heading: 0 }));
+      spot = { x, z, w, d, name: label, bays };
+    }
+    if (!spot) continue;
+    CAR_PARKS.push(spot);
+    reserved.push({ x: spot.x, z: spot.z, w: spot.w, d: spot.d });
+    patches.push({ x: spot.x, z: spot.z, w: spot.w, d: spot.d, colour: "#6d6f71" });
+  }
+}
+
 // Side streets come after the big landmarks, so that none of them runs through one.
 ROADS.push(...sideStreets());
 
@@ -255,40 +334,89 @@ ROADS.push(...sideStreets());
   }
 }
 {
-  // School, church and mosque: placed on side streets as halls. Positions are guesses.
-  const spots: [string, number, number, string][] = [
-    ["Primary school (placeholder)", 215, 500, "#f2e2a8"], ["Church (placeholder)", 380, 610, "#f0f0f0"], ["Mosque (placeholder)", 230, 740, "#e7f2ea"],
+  // School, church and mosque, each in its own kind of building. Positions are guesses near where the map suggests.
+  const spots: [string, Kind, number, number, string][] = [
+    ["Primary school (placeholder)", "school", 215, 500, "#ffffff"], ["Church (placeholder)", "church", 380, 610, "#ffffff"],
+    ["Mosque (placeholder)", "mosque", 230, 740, "#ffffff"], ["Secondary school (placeholder)", "school", 120, 700, "#f6f0ff"],
+    ["Church (placeholder)", "church", 150, 470, "#fff6ea"],
   ];
-  for (const [label, px, py, tint] of spots) {
+  for (const [label, kind, px, py, tint] of spots) {
     const [x, z] = m(px, py);
-    if (add({ kind: "hall", x, z, turn: 0, tint }, 3)) name(label, x, z, 8, true);
+    const at = addNear({ kind, x, z, turn: 0, tint }, 3, 70);
+    if (at) name(label, at.x, at.z, kind === "church" ? 17 : kind === "mosque" ? 16 : 8, true);
+  }
+  // A few canteens near the centre, beside the market and on the way in.
+  for (const [label, px, py] of [["Mama Put canteen (placeholder)", 318, 600], ["Suya spot (placeholder)", 280, 520]] as [string, number, number][]) {
+    const [x, z] = m(px, py);
+    const at = addNear({ kind: "restaurant", x, z, turn: 0, tint: "#fff7ec" }, 2, 40);
+    if (at) name(label, at.x, at.z, 5.5);
   }
 }
 
 // ---- Houses and shops along every road, then trees, lamps and edges ----
-const walls = ["#ffffff", "#f4e4d0", "#d9ecf5", "#f7d9d9", "#e3f2d3", "#fff3b8", "#ddd0ee"];
+const walls = ["#ffffff", "#f4e4d0", "#d9ecf5", "#f7d9d9", "#e3f2d3", "#fff3b8", "#ddd0ee", "#f2d7b8", "#e6e6e6"];
+/** Depth of each kind facing the road, so its front lines up a little back from the road or pavement. */
+const depthOf = (kind: Kind) => { const f = KINDS[kind].footprint; return f && "box" in f ? f.box[1] : 2; };
 {
   const rand = random(7);
   ROADS.forEach((road) => {
     const isMain = road.width >= 6;
-    const gap = isMain ? 13 : 12;
+    const gap = isMain ? 14 : 13;
     along(road.points, gap, 6).forEach((pt, i) => {
       // Two rows on each side: the second sits behind the first, with a back yard between.
       for (const [side, row] of [[1, 0], [-1, 0], [1, 1], [-1, 1]]) {
         if (rand() < (row ? 0.5 : isMain ? 0.12 : 0.2)) continue; // an empty plot now and then
         const nx = -pt.dz * side, nz = pt.dx * side;
-        const offset = road.width / 2 + 5 + rand() * 2.5 + row * 11;
-        const x = pt.x + nx * offset, z = pt.z + nz * offset;
+        const x0 = pt.x, z0 = pt.z;
+        const nearCentre = Math.hypot(x0, z0) < 170;
+        // Shops and shop rows line the main roads near the centre; homes are a mix of bungalows, plain houses and storey buildings.
+        const roll = rand();
+        const kind: Kind = row === 0 && isMain && nearCentre
+          ? (i % 3 === 0 ? "shopRow" : i % 3 === 1 ? "shop" : roll < 0.5 ? "storey" : "bungalow")
+          : roll < 0.38 ? "bungalow" : roll < 0.7 ? "house" : roll < (nearCentre ? 0.92 : 0.85) ? "storey" : "house";
+        const pavement = isMain ? 2.1 : 0;
+        const offset = road.width / 2 + pavement + 1.6 + depthOf(kind) / 2 + rand() * 1.5 + row * 12;
+        const x = x0 + nx * offset, z = z0 + nz * offset;
         // Face the road along whichever axis is closest.
         const fx = -nx, fz = -nz;
         const turn: Placement["turn"] = Math.abs(fz) >= Math.abs(fx) ? (fz > 0 ? 0 : 2) : fx > 0 ? 1 : 3;
-        const nearCentre = Math.hypot(x, z) < 160;
-        const kind: Kind = isMain && nearCentre && i % 4 === 0 ? "shop" : "house";
-        add({ kind, x, z, turn, tint: walls[Math.floor(rand() * walls.length)] });
+        const tint = kind === "shopRow" ? "#ffffff" : walls[Math.floor(rand() * walls.length)];
+        const placed = add({ kind, x, z, turn, tint }) ? kind : kind !== "house" && add({ kind: "house", x, z, turn, tint }) ? "house" : null;
+        // Compounds: block walls beside some storey buildings, wooden fences beside some bungalows. Low enough to climb.
+        if ((placed === "storey" && rand() < 0.45) || (placed === "bungalow" && rand() < 0.3)) {
+          const f = KINDS[placed].footprint as { box: [number, number] };
+          const sideTurn = ((turn ?? 0) + 1) % 4 as Placement["turn"];
+          const along = f.box[0] / 2 + 1.4;
+          // The building's own left and right, turned with it.
+          const a = ((turn ?? 0) * Math.PI) / 2, rx = Math.cos(a), rz = -Math.sin(a);
+          for (const sgn of [-1, 1]) add({ kind: placed === "storey" ? "wall" : "fence", x: x + rx * along * sgn, z: z + rz * along * sgn, turn: sideTurn }, 0.2);
+        }
+        // Some homes have a water tank on a stand in the back yard.
+        if (placed && placed !== "shop" && placed !== "shopRow" && rand() < 0.3) {
+          const back = depthOf(kind) / 2 + 1.8;
+          add({ kind: "tank", x: x + nx * back, z: z + nz * back }, 1);
+        }
       }
     });
   });
 }
+// ---- Bus stops on the pavements of the main roads near the centre ----
+export type BusStop = { x: number; z: number; road: number; facing: number };
+export const BUS_STOPS: BusStop[] = [];
+MAIN_ROADS.slice(0, 3).forEach((road, r) => {
+  along(road.points, 115, 40).forEach((pt, i) => {
+    if (Math.hypot(pt.x, pt.z) > 330) return;
+    // On the right-hand side of travel, at the back of the pavement, facing the road.
+    const side = i % 2 ? 1 : -1;
+    const nx = -pt.dz * side, nz = pt.dx * side, out = road.width / 2 + 1.7;
+    const x = pt.x + nx * out, z = pt.z + nz * out;
+    const turn: Placement["turn"] = Math.abs(nz) >= Math.abs(nx) ? (-nz > 0 ? 0 : 2) : -nx > 0 ? 1 : 3;
+    const p: Placement = { kind: "busStop", x, z, turn };
+    if (blocked(x, z, 2.5) || ROUNDABOUTS.some((r) => Math.hypot(r.x - x, r.z - z) < r.outer + 8)) return;
+    placements.push(p); remember(p);
+    BUS_STOPS.push({ x, z, road: r, facing: Math.atan2(-nx, -nz) });
+  });
+});
 {
   // Trees and shrubs between buildings, in a fixed scatter.
   const rand = random(23);
@@ -299,7 +427,8 @@ const walls = ["#ffffff", "#f4e4d0", "#d9ecf5", "#f7d9d9", "#e3f2d3", "#fff3b8",
     const built = nearby(x, z).length > 0;
     if (!built && rand() > 0.12) continue; // mostly where people live
     if (roadClearance(x, z) < 2) continue;
-    if (add({ kind: rand() < 0.65 ? "tree" : "shrub", x, z }, 2.5)) n++;
+    const k = rand();
+    if (add({ kind: k < 0.42 ? "tree" : k < 0.72 ? "palm" : "shrub", x, z }, 2.5)) n++;
   }
   // Street lamps along the main roads near the centre.
   MAIN_ROADS.slice(0, 3).forEach((road) => {
@@ -324,7 +453,7 @@ const walls = ["#ffffff", "#f4e4d0", "#d9ecf5", "#f7d9d9", "#e3f2d3", "#fff3b8",
   const grass = random(5);
   for (let i = 0; i < 700; i++) {
     const x = BOUNDS.minX + grass() * (BOUNDS.maxX - BOUNDS.minX), z = BOUNDS.minZ + grass() * (BOUNDS.maxZ - BOUNDS.minZ);
-    if (nearby(x, z).length === 0 && roadClearance(x, z) > 1) placements.push({ kind: "grass", x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, detail: true });
+    if (!blocked(x, z, 2) && roadClearance(x, z) > 1) placements.push({ kind: "grass", x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, detail: true });
   }
 }
 
@@ -333,7 +462,7 @@ export type VehicleSpawn = { id: string; type: VehicleType; x: number; z: number
 export const VEHICLE_SPAWNS: VehicleSpawn[] = (() => {
   const colours = ["#c0392b", "#2d6cdf", "#e0a800", "#2f6b4f", "#6b3f8c", "#222831", "#d9531e", "#1f8a9e", "#e8e6e0", "#7a7f87"];
   // A mix of everyday vehicles, closest first: a saloon and a motorcycle right by the start.
-  const types: VehicleType[] = ["saloon", "bike", "suv", "bus", "saloon", "bike", "truck", "suv", "saloon", "bike"];
+  const types: VehicleType[] = ["saloon", "bike", "suv", "taxi", "bus", "saloon", "bike", "van", "truck", "suv", "saloon", "bike"];
   const out: VehicleSpawn[] = [];
   const pts = along(MAIN_ROADS[0].points, 13, 0)
     .filter((p) => { const d = Math.hypot(p.x - SPAWN.x, p.z - SPAWN.z); return d > 10 && d < 190; })
@@ -352,6 +481,14 @@ export const VEHICLE_SPAWNS: VehicleSpawn[] = (() => {
     if (roadClearance(x, z) < -0.6) continue;
     out.push({ id: `${type}-${out.length + 1}`, type, x, z, heading: Math.atan2(p.dx, p.dz), colour: colours[out.length % colours.length] });
   }
+  // A few more in the car parks, reversed into the bays.
+  const parkTypes: VehicleType[] = ["taxi", "saloon", "van", "suv", "taxi", "saloon"];
+  CAR_PARKS.forEach((lot, l) => lot.bays.forEach((bay, b) => {
+    if ((b + l) % 2 && b !== 0) return;
+    // A police car at the Secretariat and an ambulance at the Medical Centre (pretend services, no real force or hospital is shown).
+    const type: VehicleType = b === 0 && lot.name.startsWith("Secretariat") ? "police" : b === 0 && lot.name.startsWith("Medical") ? "ambulance" : parkTypes[(b + l * 2) % parkTypes.length];
+    out.push({ id: `${type}-${out.length + 1}`, type, x: bay.x, z: bay.z, heading: bay.heading, colour: colours[(out.length * 3) % colours.length] });
+  }));
   return out;
 })();
 

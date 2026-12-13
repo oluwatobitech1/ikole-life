@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOUNDS, COLLIDERS, KINDS, LANDMARKS, PLACEMENTS, PLAYER_RADIUS, ROADS, SPAWN, collidersNear, step, type Collider } from "./world";
+import { BOUNDS, COLLIDERS, KINDS, LANDMARKS, PLACEMENTS, PLAYER_RADIUS, ROADS, ROUNDABOUTS, SPAWN, collidersNear, step, type Collider } from "./world";
 
 /** How far a player at p is inside a collider (positive means overlapping). */
 function overlap(p: { x: number; z: number }, c: Collider) {
@@ -31,7 +31,13 @@ describe("movement", () => {
 describe("collision", () => {
   it("starts clear of everything", () => expect(worst(SPAWN)).toBeLessThan(-0.5));
   it("stops at the front of a hall", () => {
-    const hall = PLACEMENTS.find((p) => p.kind === "hall" && (p.turn ?? 0) === 0)!;
+    // A hall with nothing else standing in the 12 m in front of it.
+    const clearAhead = (h: { x: number; z: number }) => COLLIDERS.every((c) => {
+      if (c.x === h.x && c.z === h.z) return true;
+      const r = "radius" in c ? c.radius : Math.max(c.halfW, c.halfD);
+      return Math.abs(c.x - h.x) > r + 0.6 || c.z - r > h.z + 12.5 || c.z + r < h.z + 3.2;
+    });
+    const hall = PLACEMENTS.find((p) => p.kind === "hall" && (p.turn ?? 0) === 0 && clearAhead(p))!;
     const p = walk({ x: hall.x, z: hall.z + 12 }, { x: 0, z: -1 }, 5);
     expect(p.z).toBeCloseTo(hall.z + 3 + PLAYER_RADIUS, 2);
   });
@@ -80,7 +86,8 @@ describe("collision", () => {
   }, 60_000);
   it("gives every solid kind a collider", () => {
     const solid = PLACEMENTS.filter((p) => KINDS[p.kind].footprint !== null);
-    expect(COLLIDERS).toHaveLength(solid.length);
+    // Plus one planted island for each roundabout.
+    expect(COLLIDERS).toHaveLength(solid.length + ROUNDABOUTS.length);
   });
 });
 

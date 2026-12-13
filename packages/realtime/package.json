@@ -1,0 +1,26 @@
+{
+  "name": "@ikole/realtime",
+  "private": true,
+  "type": "module",
+  "description": "Multiplayer server for Ikole 3D: sessions, server-checked player state, shared vehicles, chat and emotes.",
+  "scripts": {
+    "start": "tsx src/server.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ikole/shared": "workspace:*",
+    "ws": "^8.18.0",
+    "zod": "^4.6.7"
+  },
+  "optionalDependencies": {
+    "firebase-admin": "^14.5.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/ws": "^8.5.12",
+    "tsx": "^4.23.15",
+    "typescript": "~5.9.3",
+    "vitest": "^4.1.12"
+  }
+}

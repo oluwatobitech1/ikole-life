@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CRUISE, newTraffic, stepTraffic, type TrafficCar } from "./traffic";
 import { lightState } from "./roadnet";
+import { BUS_STOPS, ROUNDABOUTS } from "./town";
 
 describe("traffic", () => {
   it("keeps every car moving sensibly for ten minutes", () => {
@@ -49,5 +50,42 @@ describe("traffic and people", () => {
   });
   it("comes in several kinds", () => {
     expect(new Set(newTraffic(12).map((c) => c.type)).size).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe("traffic around town", () => {
+  it("goes round the roundabout island, never across it", () => {
+    const r = ROUNDABOUTS[0];
+    const cars = newTraffic(16);
+    let near = 0;
+    for (let t = 0; t < 9000; t++) {
+      stepTraffic(cars, 0.1, t * 0.1);
+      for (const c of cars) {
+        const d = Math.hypot(c.x - r.x, c.z - r.z);
+        if (d < 14) near++;
+        expect(d).toBeGreaterThan(r.island + 0.9);
+      }
+    }
+    expect(near).toBeGreaterThan(0);
+  });
+  it("pulls buses in at bus stops and lets them go again", () => {
+    expect(BUS_STOPS.length).toBeGreaterThan(3);
+    const cars = newTraffic(16).filter((c) => c.type === "bus");
+    let waited = false, moved = false;
+    for (let t = 0; t < 12000 && !(waited && moved); t++) {
+      stepTraffic(cars, 0.1, t * 0.1);
+      for (const c of cars) { if ((c.dwell ?? 0) > 0 && (c.shift ?? 0) > 0.9) waited = true; if (waited && c.speed > 3) moved = true; }
+    }
+    expect(waited).toBe(true);
+    expect(moved).toBe(true);
+  });
+  it("includes patrol cars and ambulances only when asked, and runs sirens on calls", () => {
+    expect(newTraffic(16, false).some((c) => c.type === "police" || c.type === "ambulance")).toBe(false);
+    const cars = newTraffic(16, true);
+    expect(cars.some((c) => c.type === "police")).toBe(true);
+    expect(cars.some((c) => c.type === "ambulance")).toBe(true);
+    let siren = false;
+    for (let t = 0; t < 30000 && !siren; t++) { stepTraffic(cars, 0.1, t * 0.1); siren = cars.some((c) => c.siren); }
+    expect(siren).toBe(true);
   });
 });

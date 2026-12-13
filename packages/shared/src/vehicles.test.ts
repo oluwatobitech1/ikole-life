@@ -6,7 +6,7 @@ import { COLLIDERS, pushOut } from "./world";
 describe("vehicles", () => {
   it("waits on the road near the start, in every kind", () => {
     expect(VEHICLE_SPAWNS.length).toBeGreaterThanOrEqual(8);
-    expect(new Set(VEHICLE_SPAWNS.map((v) => v.type))).toEqual(new Set(["saloon", "suv", "bus", "truck", "bike"]));
+    expect([...new Set(VEHICLE_SPAWNS.map((v) => v.type))]).toEqual(expect.arrayContaining(["saloon", "suv", "taxi", "van", "bus", "truck", "bike"]));
   });
   it("speeds up, never past its top speed, and rolls to a stop", () => {
     let v = { type: "saloon" as const, x: 0, z: 0, heading: 0, speed: 0 };

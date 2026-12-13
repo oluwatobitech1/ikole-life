@@ -1,9 +1,19 @@
 // People who live in the town: they walk along the streets and stand about, the same way for everyone.
 // A person's place depends only on the clock, so a server can later tell every player where they are.
-import { ROADS } from "./town";
+import { DOORS } from "./interiors";
+import { JUNCTIONS, NODES } from "./roadnet";
+import { BUS_STOPS, ROADS } from "./town";
+
+/** One stretch of a looping walk: from a to b over `dur` seconds (standing still when a equals b). */
+export type Leg = { ax: number; az: number; bx: number; bz: number; dur: number; walk: boolean; hidden?: boolean; face?: number; pausable: boolean };
+export type Idle = "talk" | "phone" | "look" | "wave" | "none";
 
 export type Npc = {
   id: number;
+  /** Walkers and standers follow a road; crossers, shoppers and people waiting for a bus follow a looping path. */
+  kind: "walker" | "stander" | "crosser" | "visitor" | "waiting";
+  path?: Leg[]; period?: number;
+  idle: Idle;
   /** Which road they walk along, a position from 0 to 1 to start, and a speed in metres per second. */
   road: number; start: number; speed: number;
   /** Which side of the road, as a distance from its middle. A person with speed 0 just stands there. */
@@ -54,29 +64,85 @@ function table(road: number) {
 
 export const NPC_COUNT = 64;
 const STANDERS = 14;
+const IDLES: Idle[] = ["talk", "phone", "look", "wave", "none"];
 
 export const NPCS: Npc[] = (() => {
   const rand = random(77);
   const pick = <T,>(list: readonly T[]) => list[Math.floor(rand() * list.length)];
+  const look = () => ({
+    skin: pick(SKINS), hair: pick(HAIRS), hairColor: pick(HAIR_COLOURS), outfit: pick(OUTFITS), outfitStyle: (rand() < 0.25 ? "tunic" : "tee") as Npc["outfitStyle"],
+    accessory: rand() < 0.65 ? "none" as const : pick(["glasses", "cap", "scarf"] as const),
+  });
   const people: Npc[] = [];
-  // Walkers favour the main roads and the longer streets.
+  const add = (n: Omit<Npc, "id">) => people.push({ ...n, id: people.length });
+  // Walkers favour the main roads and the longer streets; some walk with a friend beside them.
   const usable = ROADS.map((r, i) => ({ r, i })).filter(({ r }) => r.points.length > 1);
-  for (let id = 0; id < NPC_COUNT; id++) {
+  for (let k = 0; k < NPC_COUNT; k++) {
     const { r, i } = usable[Math.floor(rand() * rand() * usable.length * 1.6) % usable.length];
-    const standing = id >= NPC_COUNT - STANDERS;
-    people.push({
-      id, road: i, start: rand(), speed: standing ? 0 : 1.0 + rand() * 0.7,
-      // Walkers keep to the pavement beside main roads and to the verge of side streets; standers stand back from the road.
-      lane: (rand() < 0.5 ? -1 : 1) * (standing ? r.width / 2 + (r.width >= 6 ? 2.6 : 1.4) : r.width / 2 + (r.width >= 6 ? 1.1 : 0.7)),
-      skin: pick(SKINS), hair: pick(HAIRS), hairColor: pick(HAIR_COLOURS), outfit: pick(OUTFITS), outfitStyle: rand() < 0.25 ? "tunic" : "tee",
-      accessory: rand() < 0.65 ? "none" : pick(["glasses", "cap", "scarf"] as const),
-    });
+    const standing = k >= NPC_COUNT - STANDERS;
+    const side = rand() < 0.5 ? -1 : 1;
+    const lane = side * (standing ? r.width / 2 + (r.width >= 6 ? 2.6 : 1.4) : r.width / 2 + (r.width >= 6 ? 1.1 : 0.7));
+    const base = { road: i, start: rand(), speed: standing ? 0 : 1.0 + rand() * 0.7, lane };
+    add({ ...base, kind: standing ? "stander" : "walker", idle: standing ? pick(IDLES) : "none", ...look() });
+    // A friend: same pace and route, a step nearer the road (or, standing, chatting face to face).
+    if (rand() < (standing ? 0.5 : 0.25)) add({ ...base, lane: standing ? lane : lane - side * 0.75, start: base.start + (standing ? 0.0015 : 0), kind: standing ? "stander" : "walker", idle: standing ? "talk" : "none", ...look() });
+  }
+  // People waiting to cross at the zebra crossings: they wait at the kerb, cross, wait, and cross back.
+  JUNCTIONS.slice(0, 8).forEach((j) => {
+    for (const l of NODES[j.node].links.slice(0, 2)) {
+      const o = NODES[l.to], len = Math.hypot(o.x - j.x, o.z - j.z) || 1, dx = (o.x - j.x) / len, dz = (o.z - j.z) / len;
+      const cx = j.x + dx * 8, cz = j.z + dz * 8, nx = -dz, nz = dx, half = l.width / 2 + 1.3;
+      const A = { x: cx + nx * half, z: cz + nz * half }, B = { x: cx - nx * half, z: cz - nz * half };
+      const cross = (2 * half) / 1.25, waitA = 4 + rand() * 8, waitB = 4 + rand() * 8;
+      const path: Leg[] = [
+        { ax: A.x, az: A.z, bx: A.x, bz: A.z, dur: waitA, walk: false, face: Math.atan2(B.x - A.x, B.z - A.z), pausable: true },
+        { ax: A.x, az: A.z, bx: B.x, bz: B.z, dur: cross, walk: true, pausable: false },
+        { ax: B.x, az: B.z, bx: B.x, bz: B.z, dur: waitB, walk: false, face: Math.atan2(A.x - B.x, A.z - B.z), pausable: true },
+        { ax: B.x, az: B.z, bx: A.x, bz: A.z, dur: cross, walk: true, pausable: false },
+      ];
+      add({ road: 0, start: rand(), speed: 0, lane: 0, kind: "crosser", path, period: path.reduce((s, x) => s + x.dur, 0), idle: "look", ...look() });
+    }
+  });
+  // Shoppers and worshippers: from the pavement to a door, inside for a while, and back out.
+  const fronts = DOORS.filter((d) => (d.room === "shop" || d.room === "restaurant" || d.room === "church") && Math.hypot(d.x, d.z) < 230);
+  for (let k = 0; k < 20 && fronts.length; k++) {
+    const d = fronts[Math.floor((k * 7919) % fronts.length)];
+    const P = { x: d.x + Math.sin(d.facing) * 2.6, z: d.z + Math.cos(d.facing) * 2.6 };
+    const walk = 2.6 / 1.2;
+    const path: Leg[] = [
+      { ax: P.x, az: P.z, bx: P.x, bz: P.z, dur: 3 + rand() * 6, walk: false, face: d.facing + Math.PI, pausable: true },
+      { ax: P.x, az: P.z, bx: d.x, bz: d.z, dur: walk, walk: true, pausable: false },
+      { ax: d.x, az: d.z, bx: d.x, bz: d.z, dur: 10 + rand() * 25, walk: false, hidden: true, pausable: false },
+      { ax: d.x, az: d.z, bx: P.x, bz: P.z, dur: walk, walk: true, pausable: false },
+      { ax: P.x, az: P.z, bx: P.x, bz: P.z, dur: 4 + rand() * 8, walk: false, face: d.facing, pausable: true },
+    ];
+    add({ road: 0, start: rand(), speed: 0, lane: 0, kind: "visitor", path, period: path.reduce((s, x) => s + x.dur, 0), idle: pick(["phone", "look", "none"] as Idle[]), ...look() });
+  }
+  // Waiting for a bus under the shelter.
+  for (const st of BUS_STOPS) {
+    const x = st.x + Math.sin(st.facing) * 0.9, z = st.z + Math.cos(st.facing) * 0.9;
+    const path: Leg[] = [{ ax: x, az: z, bx: x, bz: z, dur: 1e6, walk: false, face: st.facing, pausable: true }];
+    add({ road: 0, start: 0, speed: 0, lane: 0, kind: "waiting", path, period: 1e6, idle: pick(["phone", "look", "none"] as Idle[]), ...look() });
   }
   return people;
 })();
 
-/** Where a person is at `seconds` on the clock, which way they face, and whether they are walking. */
-export function npcPosition(n: Npc, seconds: number): { x: number; z: number; facing: number; walking: boolean } {
+export type NpcPlace = { x: number; z: number; facing: number; walking: boolean; visible: boolean; pausable: boolean };
+
+/** Where a person is at `seconds` on the clock, which way they face, whether they are walking, and whether they are in view. */
+export function npcPosition(n: Npc, seconds: number): NpcPlace {
+  if (n.path && n.period) {
+    let t = ((seconds + n.start * n.period) % n.period + n.period) % n.period;
+    for (const leg of n.path) {
+      if (t > leg.dur) { t -= leg.dur; continue; }
+      const k = leg.dur > 0 ? t / leg.dur : 0;
+      const x = leg.ax + (leg.bx - leg.ax) * k, z = leg.az + (leg.bz - leg.az) * k;
+      const facing = leg.face ?? Math.atan2(leg.bx - leg.ax, leg.bz - leg.az);
+      return { x, z, facing, walking: leg.walk, visible: !leg.hidden, pausable: leg.pausable };
+    }
+    const last = n.path[n.path.length - 1];
+    return { x: last.bx, z: last.bz, facing: last.face ?? 0, walking: false, visible: !last.hidden, pausable: true };
+  }
   const road = ROADS[n.road];
   const { cumulative, length, normals } = table(n.road);
   // Walk to the end, turn round and walk back: distance goes 0 to 2L and the second half is the way back.
@@ -99,5 +165,7 @@ export function npcPosition(n: Npc, seconds: number): { x: number; z: number; fa
   const x = a[0] + (b[0] - a[0]) * t + (nx / nlen) * side;
   const z = a[1] + (b[1] - a[1]) * t + (nz / nlen) * side;
   const facing = Math.atan2(dx * dir, dz * dir);
-  return { x, z, facing: n.speed === 0 ? n.id * 2.1 : facing, walking: n.speed > 0 };
+  // Standers face the road (or their friend, a little to one side).
+  const standFacing = Math.atan2(-(nx / nlen) * Math.sign(side || 1), -(nz / nlen) * Math.sign(side || 1)) + ((n.id % 3) - 1) * 0.6;
+  return { x, z, facing: n.speed === 0 ? standFacing : facing, walking: n.speed > 0, visible: true, pausable: true };
 }

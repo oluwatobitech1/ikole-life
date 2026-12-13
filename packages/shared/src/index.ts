@@ -131,3 +131,8 @@ export * from "./roadnet";
 export * from "./traffic";
 export * from "./npcs";
 export * from "./streets";
+export * from "./interiors";
+export * from "./progress";
+export * from "./wardrobe";
+export * from "./net";
+export * from "./emote-ids";

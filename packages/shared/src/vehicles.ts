@@ -25,14 +25,22 @@ export type VehicleSpec = {
   eye: { y: number; left: number; forward: number };
   /** How far back and up the chase camera sits. */
   chase: { distance: number; height: number };
+  /** Kilograms. Heavier vehicles pull away and stop more slowly, and shrug off knocks that would dent a light one. */
+  mass: number;
+  /** Has a siren and light bar. */
+  emergency?: boolean;
 };
 
 export const VEHICLE_SPECS: Record<VehicleType, VehicleSpec> = {
-  saloon: { label: "saloon car", maxSpeed: 20, accel: 6.5, brake: 14, drag: 2.3, wheelbase: 2.7, maxSteer: 0.6, halfLength: 2.2, halfWidth: 0.92, reach: 3.6, wheelRadius: 0.34, eye: { y: 1.25, left: 0.38, forward: -0.15 }, chase: { distance: 7.5, height: 2.6 } },
-  suv: { label: "SUV", maxSpeed: 19, accel: 6, brake: 13, drag: 2.3, wheelbase: 2.85, maxSteer: 0.56, halfLength: 2.4, halfWidth: 1.0, reach: 3.8, wheelRadius: 0.42, eye: { y: 1.6, left: 0.42, forward: -0.1 }, chase: { distance: 8.5, height: 3 } },
-  bus: { label: "bus", maxSpeed: 15, accel: 3.6, brake: 9, drag: 2.1, wheelbase: 4.3, maxSteer: 0.62, halfLength: 3.7, halfWidth: 1.15, reach: 4.8, wheelRadius: 0.46, eye: { y: 2.05, left: 0.5, forward: 2.7 }, chase: { distance: 12, height: 4.2 } },
-  truck: { label: "lorry", maxSpeed: 14, accel: 3.1, brake: 8.5, drag: 2.1, wheelbase: 4.5, maxSteer: 0.6, halfLength: 4.0, halfWidth: 1.2, reach: 5, wheelRadius: 0.5, eye: { y: 2.3, left: 0.5, forward: 2.9 }, chase: { distance: 13, height: 4.6 } },
-  bike: { label: "motorcycle", maxSpeed: 20, accel: 7.5, brake: 12, drag: 2.5, wheelbase: 1.4, maxSteer: 0.7, halfLength: 1.0, halfWidth: 0.4, reach: 2.6, wheelRadius: 0.32, eye: { y: 1.55, left: 0, forward: -0.25 }, chase: { distance: 5.5, height: 2.2 } },
+  saloon: { label: "saloon car", maxSpeed: 20, accel: 6.5, brake: 14, drag: 2.3, wheelbase: 2.7, maxSteer: 0.6, halfLength: 2.2, halfWidth: 0.92, reach: 3.6, wheelRadius: 0.34, eye: { y: 1.25, left: 0.38, forward: -0.15 }, chase: { distance: 7.5, height: 2.6 }, mass: 1300 },
+  taxi: { label: "taxi", maxSpeed: 19, accel: 6.2, brake: 14, drag: 2.3, wheelbase: 2.7, maxSteer: 0.6, halfLength: 2.2, halfWidth: 0.92, reach: 3.6, wheelRadius: 0.34, eye: { y: 1.25, left: 0.38, forward: -0.15 }, chase: { distance: 7.5, height: 2.6 }, mass: 1300 },
+  police: { label: "patrol car", maxSpeed: 23, accel: 7.6, brake: 15, drag: 2.3, wheelbase: 2.75, maxSteer: 0.6, halfLength: 2.3, halfWidth: 0.94, reach: 3.6, wheelRadius: 0.35, eye: { y: 1.25, left: 0.38, forward: -0.15 }, chase: { distance: 7.6, height: 2.7 }, mass: 1450, emergency: true },
+  van: { label: "delivery van", maxSpeed: 17, accel: 4.8, brake: 11, drag: 2.2, wheelbase: 3.1, maxSteer: 0.58, halfLength: 2.55, halfWidth: 1.0, reach: 3.9, wheelRadius: 0.38, eye: { y: 1.75, left: 0.45, forward: 1.25 }, chase: { distance: 9, height: 3.2 }, mass: 2300 },
+  ambulance: { label: "ambulance", maxSpeed: 20, accel: 5.4, brake: 12, drag: 2.2, wheelbase: 3.1, maxSteer: 0.58, halfLength: 2.6, halfWidth: 1.0, reach: 3.9, wheelRadius: 0.38, eye: { y: 1.75, left: 0.45, forward: 1.3 }, chase: { distance: 9.2, height: 3.3 }, mass: 2600, emergency: true },
+  suv: { label: "SUV", maxSpeed: 19, accel: 6, brake: 13, drag: 2.3, wheelbase: 2.85, maxSteer: 0.56, halfLength: 2.4, halfWidth: 1.0, reach: 3.8, wheelRadius: 0.42, eye: { y: 1.6, left: 0.42, forward: -0.1 }, chase: { distance: 8.5, height: 3 }, mass: 2000 },
+  bus: { label: "bus", maxSpeed: 15, accel: 3.6, brake: 9, drag: 2.1, wheelbase: 4.3, maxSteer: 0.62, halfLength: 3.7, halfWidth: 1.15, reach: 4.8, wheelRadius: 0.46, eye: { y: 2.05, left: 0.5, forward: 2.7 }, chase: { distance: 12, height: 4.2 }, mass: 4500 },
+  truck: { label: "lorry", maxSpeed: 14, accel: 3.1, brake: 8.5, drag: 2.1, wheelbase: 4.5, maxSteer: 0.6, halfLength: 4.0, halfWidth: 1.2, reach: 5, wheelRadius: 0.5, eye: { y: 2.3, left: 0.5, forward: 2.9 }, chase: { distance: 13, height: 4.6 }, mass: 7500 },
+  bike: { label: "motorcycle", maxSpeed: 20, accel: 7.5, brake: 12, drag: 2.5, wheelbase: 1.4, maxSteer: 0.7, halfLength: 1.0, halfWidth: 0.4, reach: 2.6, wheelRadius: 0.32, eye: { y: 1.55, left: 0, forward: -0.25 }, chase: { distance: 5.5, height: 2.2 }, mass: 180 },
 };
 
 export type VehicleState = {
@@ -43,7 +51,23 @@ export type VehicleState = {
   steer?: number;
   /** True while braking, for the brake lights. */
   braking?: boolean;
+  /** Knocks taken on each side, 0 (as new) to 1 (badly damaged). */
+  damage?: Damage;
+  /** Siren and light bar on (emergency vehicles only). */
+  siren?: boolean;
+  /** Driver's door, 0 shut to 1 wide open. Only for drawing. */
+  door?: number;
 };
+export type Damage = { front: number; rear: number; left: number; right: number };
+export const NO_DAMAGE: Damage = { front: 0, rear: 0, left: 0, right: 0 };
+/** One number for the whole vehicle: 0 as new, 1 wrecked. */
+export const wear = (d: Damage | undefined) => (d ? Math.min(1, (d.front + d.rear + d.left + d.right) / 2.2) : 0);
+/** Adds a knock of `impact` m/s on one side. A heavy vehicle takes less damage from the same knock. */
+export function addDamage(d: Damage | undefined, side: keyof Damage, impact: number, mass: number): Damage {
+  const next = { ...(d ?? NO_DAMAGE) };
+  next[side] = Math.min(1, next[side] + (impact / 16) * Math.sqrt(1500 / mass));
+  return next;
+}
 export const newFleet = (): VehicleState[] => VEHICLE_SPAWNS.map((v) => ({ ...v, speed: 0, steer: 0 }));
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
@@ -77,6 +101,8 @@ export type DriveResult = {
   impact: number; bumped: boolean;
   /** Change of speed (m/s²) and rate of turn (rad/s), for suspension and lean. */
   accel: number; yawRate: number; braking: boolean;
+  /** Which side took the knock, when there was one. */
+  impactSide: keyof Damage | null;
 };
 
 /**
@@ -120,7 +146,7 @@ export function driveStep(
   const parts = Math.max(1, Math.ceil(Math.abs(distance) / 0.35));
   const offsets = bodyOffsets(v.type);
   const statics = nearbyColliders(p.x, p.z, colliders);
-  let pushed = 0;
+  let pushed = 0, pushX = 0, pushZ = 0;
   for (let k = 0; k < parts; k++) {
     p.x += (f.x * distance) / parts;
     p.z += (f.z * distance) / parts;
@@ -130,7 +156,7 @@ export function driveStep(
       for (const w of statics) pushOut(c, w, spec.halfWidth);
       for (const w of obstacles) pushOut(c, w, spec.halfWidth);
       const dx = c.x - was.x, dz = c.z - was.z;
-      if (dx || dz) { p.x += dx; p.z += dz; pushed += Math.hypot(dx, dz); }
+      if (dx || dz) { p.x += dx; p.z += dz; pushed += Math.hypot(dx, dz); pushX += dx; pushZ += dz; }
     }
     const edge = spec.halfLength + 1;
     p.x = clamp(p.x, BOUNDS.minX + edge, BOUNDS.maxX - edge);
@@ -144,7 +170,13 @@ export function driveStep(
     impact = Math.abs(speed) * (1 - keep);
     speed *= keep;
   }
-  return { x: p.x, z: p.z, heading, speed, steer: steerNow, impact, bumped, accel: d > 0 ? (speed - before) / d : 0, yawRate, braking };
+  // The side that was hit faces against the push.
+  let impactSide: keyof Damage | null = null;
+  if (bumped) {
+    const l = leftOf(heading), along = -(pushX * f.x + pushZ * f.z), across = -(pushX * l.x + pushZ * l.z);
+    impactSide = Math.abs(along) >= Math.abs(across) ? (along > 0 ? "front" : "rear") : across > 0 ? "left" : "right";
+  }
+  return { x: p.x, z: p.z, heading, speed, steer: steerNow, impact, bumped, accel: d > 0 ? (speed - before) / d : 0, yawRate, braking, impactSide };
 }
 
 /** The closest vehicle within reach of a person on foot, or null. Measured to the body, so a long bus can be entered at its door. */
