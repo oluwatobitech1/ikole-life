@@ -66,7 +66,8 @@ export const NPCS: Npc[] = (() => {
     const standing = id >= NPC_COUNT - STANDERS;
     people.push({
       id, road: i, start: rand(), speed: standing ? 0 : 1.0 + rand() * 0.7,
-      lane: (rand() < 0.5 ? -1 : 1) * (standing ? r.width / 2 + 1.3 : r.width / 2 - 0.9),
+      // Walkers keep to the pavement beside main roads and to the verge of side streets; standers stand back from the road.
+      lane: (rand() < 0.5 ? -1 : 1) * (standing ? r.width / 2 + (r.width >= 6 ? 2.6 : 1.4) : r.width / 2 + (r.width >= 6 ? 1.1 : 0.7)),
       skin: pick(SKINS), hair: pick(HAIRS), hairColor: pick(HAIR_COLOURS), outfit: pick(OUTFITS), outfitStyle: rand() < 0.25 ? "tunic" : "tee",
       accessory: rand() < 0.65 ? "none" : pick(["glasses", "cap", "scarf"] as const),
     });

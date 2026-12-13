@@ -28,3 +28,6 @@ export type Kind = keyof typeof KINDS;
  * the +x side at 1, -z at 2 and -x at 3. `tint` multiplies the model's colours, for variety between houses.
  */
 export type Placement = { kind: Kind; x: number; z: number; turn?: 0 | 1 | 2 | 3; detail?: boolean; tint?: string };
+
+/** Kinds of vehicle in town. Original, generic designs: no real makes, models or logos. */
+export type VehicleType = "saloon" | "suv" | "bus" | "truck" | "bike";

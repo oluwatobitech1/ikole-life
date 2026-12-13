@@ -129,3 +129,5 @@ export * from "./characters";
 export * from "./economy";
 export * from "./roadnet";
 export * from "./traffic";
+export * from "./npcs";
+export * from "./streets";

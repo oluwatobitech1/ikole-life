@@ -6,7 +6,7 @@
 // hour. No map imagery is copied. Houses, shops and every other building are INVENTED placeholders along the
 // streets, not surveys of real buildings. Positions of the market, school, church, mosque and the named shops are
 // guesses and must be replaced once verified. Nothing here implies endorsement by any named institution.
-import { KINDS, type Kind, type Placement } from "./kinds";
+import { KINDS, type Kind, type Placement, type VehicleType } from "./kinds";
 
 /** Pixels of the source screenshots to metres: 1 px is 1.2 m here (about 5.4 m in real life). */
 const SCALE = 1.2;
@@ -328,18 +328,28 @@ const walls = ["#ffffff", "#f4e4d0", "#d9ecf5", "#f7d9d9", "#e3f2d3", "#fff3b8",
   }
 }
 
-// ---- Cars and bikes waiting beside the main road near the start, free to get into ----
-export type VehicleSpawn = { id: string; type: "car" | "bike"; x: number; z: number; heading: number; colour: string };
+// ---- Vehicles waiting beside the main road near the start, free to get into ----
+export type VehicleSpawn = { id: string; type: VehicleType; x: number; z: number; heading: number; colour: string };
 export const VEHICLE_SPAWNS: VehicleSpawn[] = (() => {
-  const colours = ["#c0392b", "#2d6cdf", "#e0a800", "#2f6b4f", "#6b3f8c", "#222831", "#d9531e", "#1f8a9e"];
+  const colours = ["#c0392b", "#2d6cdf", "#e0a800", "#2f6b4f", "#6b3f8c", "#222831", "#d9531e", "#1f8a9e", "#e8e6e0", "#7a7f87"];
+  // A mix of everyday vehicles, closest first: a saloon and a motorcycle right by the start.
+  const types: VehicleType[] = ["saloon", "bike", "suv", "bus", "saloon", "bike", "truck", "suv", "saloon", "bike"];
   const out: VehicleSpawn[] = [];
-  const pts = along(MAIN_ROADS[0].points, 15, 0).filter((p) => { const d = Math.hypot(p.x - SPAWN.x, p.z - SPAWN.z); return d > 12 && d < 120; });
+  const pts = along(MAIN_ROADS[0].points, 13, 0)
+    .filter((p) => { const d = Math.hypot(p.x - SPAWN.x, p.z - SPAWN.z); return d > 10 && d < 190; })
+    .sort((a, b) => Math.hypot(a.x - SPAWN.x, a.z - SPAWN.z) - Math.hypot(b.x - SPAWN.x, b.z - SPAWN.z));
   for (const p of pts) {
-    if (out.length >= 8) break;
+    if (out.length >= types.length) break;
+    const type = types[out.length];
+    // Parked at the kerb, half up on the pavement as is common, so passing traffic in its lane never touches it.
     const side = out.length % 2 ? 1 : -1;
-    const x = Math.round((p.x + -p.dz * side * 2.4) * 10) / 10, z = Math.round((p.z + p.dx * side * 2.4) * 10) / 10;
-    if (blocked(x, z, 3)) continue; // not on top of a building, tree or lamp
-    const type = out.length % 2 === 0 ? "car" : "bike";
+    const kerb = type === "bus" || type === "truck" ? 4.3 : type === "bike" ? 4.0 : 3.95;
+    const x = Math.round((p.x + -p.dz * side * kerb) * 10) / 10, z = Math.round((p.z + p.dx * side * kerb) * 10) / 10;
+    const room = type === "bus" || type === "truck" ? 5 : 3;
+    if (blocked(x, z, room) || blocked(x + p.dx * room, z + p.dz * room, 1.5) || blocked(x - p.dx * room, z - p.dz * room, 1.5)) continue;
+    if (out.some((o) => Math.hypot(o.x - x, o.z - z) < 10)) continue;
+    // Never parked out in the lanes of another road (near a junction, say): at most a little over the kerb line.
+    if (roadClearance(x, z) < -0.6) continue;
     out.push({ id: `${type}-${out.length + 1}`, type, x, z, heading: Math.atan2(p.dx, p.dz), colour: colours[out.length % colours.length] });
   }
   return out;

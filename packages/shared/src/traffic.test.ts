@@ -19,7 +19,7 @@ describe("traffic", () => {
     expect(moved).toBeGreaterThan(100);
   });
   it("stops at a red light and goes again on green", () => {
-    const car: TrafficCar = { id: "t", type: "car", colour: "#fff", x: 0, z: 0, heading: Math.PI / 2, speed: CRUISE, pts: [[0, 0], [300, 0]], cum: [0, 300], stops: [{ s: 100, node: 5, group: 0 }], s: 40, seed: 1 };
+    const car: TrafficCar = { id: "t", type: "saloon", colour: "#fff", x: 0, z: 0, heading: Math.PI / 2, speed: CRUISE, pts: [[0, 0], [300, 0]], cum: [0, 300], stops: [{ s: 100, node: 5, group: 0 }], s: 40, seed: 1 };
     // Node 5, group 0 turns red at t = 17 and stays red for 14 seconds.
     expect(lightState(5, 0, 17.5)).toBe("red");
     let now = 17;
@@ -30,10 +30,24 @@ describe("traffic", () => {
     expect(car.s).toBeGreaterThan(100);
   });
   it("queues behind a car in front instead of driving through it", () => {
-    const lead: TrafficCar = { id: "a", type: "car", colour: "#fff", x: 30, z: 1.7, heading: Math.PI / 2, speed: 0, pts: [[0, 0], [300, 0]], cum: [0, 300], stops: [], s: 30, seed: 1 };
+    const lead: TrafficCar = { id: "a", type: "saloon", colour: "#fff", x: 30, z: 1.7, heading: Math.PI / 2, speed: 0, pts: [[0, 0], [300, 0]], cum: [0, 300], stops: [], s: 30, seed: 1 };
     const back: TrafficCar = { ...lead, id: "b", x: 0, s: 0, speed: CRUISE, stops: [] };
     // The lead car is parked on the road, so freeze its target by giving it nowhere to go: it is far ahead and slow.
     for (let i = 0; i < 100; i++) { lead.speed = 0; stepTraffic([lead, back], 0.1, 0); lead.s = 30; }
     expect(back.s).toBeLessThan(30);
+  });
+});
+
+describe("traffic and people", () => {
+  it("stops for someone standing in the lane", () => {
+    const car: TrafficCar = { id: "c", type: "saloon", colour: "#fff", x: 0, z: 0, heading: Math.PI / 2, speed: CRUISE, pts: [[0, 0], [300, 0]], cum: [0, 300], stops: [], s: 0, seed: 1 };
+    // Lanes are on the right of travel: heading east, that is z = +1.75.
+    const person = { x: 40, z: 1.75 };
+    for (let i = 0; i < 200; i++) stepTraffic([car], 0.1, 0, [person]);
+    expect(car.x).toBeLessThan(person.x - 2);
+    expect(car.speed).toBeLessThan(0.3);
+  });
+  it("comes in several kinds", () => {
+    expect(new Set(newTraffic(12).map((c) => c.type)).size).toBeGreaterThanOrEqual(4);
   });
 });

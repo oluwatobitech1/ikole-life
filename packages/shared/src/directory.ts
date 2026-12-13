@@ -17,8 +17,6 @@ export const NEIGHBOURHOODS: Neighbourhood[] = [
   { slug: "ikoyi-ikoro", name: "Ikoyi Ikoro", streets: ["Aduralere Street", "Aofin Street", "Fagbesa Street", "Ijisu", "Iledin Street", "Ilogbo Street", "Iloye Street", "Inisemo Odo Street", "Inisemo Street", "Iteta Street", "Kolawole Street", "Mercy Street", "Obadare Street", "Odi-Olowo Street", "Ogundana Street", "St. James Street", "Umoo Street"] },
   { slug: "idemo", name: "Idemo", streets: ["Akinsale Road", "Eti Esokosakin Street", "Eti Urje Street", "Ijesha-Isu Road", "Ilesa Kole Street", "Iloda Street", "Iroko Aboripete Street", "Isunrin Street", "Odo Isunrin Street", "Oguntuase Close", "Oke Idemo Street", "Oke Ilabo Street", "Oke Ilaja Street", "Oke Iloro Street", "Oke Isunrin Street", "Oke Ori Egunrun Street", "Oke Oru Street", "Omodoke Street", "Udi Awe Street"] },
   { slug: "st-peters", name: "St. Peters", streets: ["Aiyetoro Street", "Apare Street", "Ibase Street", "Ibete Street", "Igando Street", "Ijawo Street", "Ijoka Street", "Ijoko Street", "Isaja Street", "Ita Ohoo", "Obake Road", "Oke Ahun Street", "Oke Obo Street", "Okefa Street", "Orere Ido Street", "Waterworks Road (Eti Oni)"] },
-  { slug: "online-road-maps-and-directories", name: "Online road maps and directories", streets: [] },
-  { slug: "verification-before-use", name: "Verification before use", streets: [] },
 ];
 
 export type StreetKind = "Street" | "Road" | "Close" | "Avenue" | "Named place";
